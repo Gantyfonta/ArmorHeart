@@ -1,0 +1,60 @@
+# Emberforge
+
+A small side-scrolling action RPG engine with a browser editor. Plain HTML and JavaScript: no build step, no libraries, no image or audio files.
+
+## Put it on GitHub Pages
+1. Create a repository and upload everything in this folder (keep the folder structure).
+2. In the repository: **Settings > Pages > Deploy from a branch**, pick `main` and `/ (root)`.
+3. Play at `https://<you>.github.io/<repo>/` and edit at `.../editor.html`.
+
+It also runs locally by opening `index.html` directly.
+
+## Making your game
+1. Open `editor.html`. Changes autosave as a draft in your browser.
+2. Press **Playtest** (or **T** over a map to start at the cursor).
+3. Press **Export game.js**, replace `data/game.js` with it, and commit. That is publishing.
+
+The draft lives only in that browser, so export often. **Import** reloads an exported file.
+Anyone can open `editor.html` on your site, but their edits stay in their own browser.
+
+## Controls
+| Action | Keys | Gamepad |
+|---|---|---|
+| Move / aim | Arrows, A S D | D-pad, stick |
+| Fall through a platform | Down or S | Down |
+| Jump (W rests beside a fire) | W, Space, Z | A |
+| Strike (down in air to pogo) | X, J | X |
+| Dash | Shift, C | RB / RT |
+| Heal (hold) | F, V | B |
+| Swap weapon | Q, E | LB / Y |
+| Talk, read, rest | Up | Up |
+| Pause / mute | Esc / M | Start |
+
+Touch devices get on-screen buttons.
+
+## Editor tabs
+- **Levels**: paint main and background tiles; place enemies, NPCs, signs, pickups, shrines, exits, spawn points.
+- **Sprites**: pixel editor with animation frames.
+- **Tiles, Enemies, Weapons, Tools, NPCs, Text**: add or tune entries.
+- **Game**: title, start point, hero physics, palette.
+
+**Linking rooms:** put a spawn point in the destination, then place an exit and choose that level and point.
+Keep the arrival spawn a tile or two clear of the return exit.
+
+## Code map
+`js/engine.js` game logic · `js/main.js` loop and input · `js/common.js` sprites and font · `js/audio.js` sound · `js/editor-*.js` editor · `data/game.js` all content.
+
+## Collectables and tools
+- **Items tab:** make a collectable, then place it (Objects > pickup), drop it from enemies, sell it in a shop, or require it at a gate.
+- **Tools tab:** combine up to two abilities with any stat bonuses.
+- **Gadgets** (grapple, blink, bomb, shield): **G** uses, **R** switches. Gamepad: LT and Select.
+- **Brand-new abilities:** write them in `js/custom.js`; they appear in the Tools tab.
+
+## Audio
+Put files in `audio/music` and `audio/sfx`; each folder has a short note on naming.
+
+## Updating from an earlier version
+Replace everything except `data/game.js` (your content) and `js/custom.js` if you have edited it.
+The new blocks, items and tools are added to your project automatically without overwriting anything.
+
+Enemy behaviours (`walker`, `hopper`, `flyer`, `turret`, `charger`, `boss`) and live in `engine.js`. Abilities are in `js/abilities.js` and `js/custom.js`.

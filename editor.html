@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emberforge Editor</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body class="editor">
+<header>
+  <b>EMBERFORGE</b>
+  <nav id="tabs" class="row" style="margin:0"></nav>
+  <span class="spacer"></span>
+  <span id="status"></span>
+  <button id="undo" title="Ctrl+Z">Undo</button>
+  <button id="redo" title="Ctrl+Y">Redo</button>
+  <label class="hint"><input type="checkbox" id="alltools"> test with all gear</label>
+  <button id="play" class="primary">&#9654; Playtest</button>
+  <button id="import">Import</button>
+  <button id="export">Export game.js</button>
+  <button id="revert">Discard draft</button>
+  <input type="file" id="file" accept=".js,.json" hidden>
+</header>
+<main id="main"></main>
+<script src="data/game.js"></script>
+<script src="data/pack.js"></script>
+<script src="js/common.js"></script>
+<script src="js/abilities.js"></script>
+<script src="js/custom.js"></script>
+<script src="js/editor-core.js"></script>
+<script src="js/editor-levels.js"></script>
+<script src="js/editor-sprites.js"></script>
+<script src="js/editor-data.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/editor-audio.js"></script>
+<script>window.EF.editor.start();</script>
+</body>
+</html>

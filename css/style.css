@@ -1,0 +1,65 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #07060c; color: #d8d6e8; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; }
+canvas { image-rendering: pixelated; }
+
+/* game page */
+body.play { display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+#editlink { position: fixed; right: 8px; bottom: 6px; color: #716b8f; text-decoration: none; font-size: 11px; }
+#touch { display: none; }
+body.touch #touch { display: block; }
+body.touch #editlink { top: 6px; bottom: auto; }
+#touch button { position: fixed; width: 56px; height: 56px; border-radius: 10px; border: 2px solid #716b8f; background: rgba(46,42,71,.55); color: #fff; font: 11px monospace; touch-action: none; }
+.pad .l { left: 8px; bottom: 46px; } .pad .r { left: 128px; bottom: 46px; } .pad .u { left: 68px; bottom: 90px; } .pad .d { left: 68px; bottom: 8px; }
+.acts [data-act=jump] { right: 8px; bottom: 20px; } .acts [data-act=attack] { right: 72px; bottom: 46px; } .acts [data-act=dash] { right: 8px; bottom: 84px; }
+.acts [data-act=heal] { right: 136px; bottom: 8px; } .acts [data-act=next] { right: 72px; bottom: 110px; }
+.acts [data-act=use] { right: 136px; bottom: 72px; }
+#touch .acts [data-act=pause] { left: 8px; top: 8px; width: 40px; height: 34px; }
+
+/* editor */
+body.editor { display: flex; flex-direction: column; overflow: hidden; }
+button, select, input, textarea { font: inherit; color: #fff; background: #2e2a47; border: 1px solid #4a4568; border-radius: 3px; padding: 3px 7px; }
+button { cursor: pointer; }
+button:hover { border-color: #a39fbc; }
+button.on { background: #a8323a; border-color: #ffe07a; }
+button.primary { background: #35804a; }
+input, textarea, select { background: #14121f; min-width: 0; }
+textarea { width: 100%; resize: vertical; }
+header { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 6px; background: #1c1a2e; border-bottom: 2px solid #4a4568; }
+header b { color: #ffe07a; margin-right: 8px; letter-spacing: 2px; }
+header .spacer { flex: 1; }
+#status { color: #7cc65a; font-size: 11px; margin-right: 6px; }
+main { flex: 1; display: flex; min-height: 0; }
+aside { width: 230px; flex: none; overflow: auto; padding: 8px; background: #14121f; border-right: 1px solid #2e2a47; }
+aside.right { width: 260px; border-right: 0; border-left: 1px solid #2e2a47; }
+section.stage { flex: 1; min-width: 0; min-height: 0; overflow: auto; position: relative; padding: 8px; }
+h3 { margin: 12px 0 6px; font-size: 11px; color: #a39fbc; text-transform: uppercase; letter-spacing: 1px; }
+h3:first-child { margin-top: 0; }
+.row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 6px; }
+.list button { display: flex; gap: 6px; align-items: center; width: 100%; text-align: left; margin-bottom: 2px; }
+.field { display: block; margin-bottom: 7px; }
+.field > span { display: block; font-size: 11px; color: #a39fbc; }
+.field > input:not([type=checkbox]), .field > select { width: 100%; }
+.form { max-width: 520px; }
+.swatches { display: flex; flex-wrap: wrap; gap: 2px; }
+.swatches button { width: 24px; height: 24px; padding: 0; border: 2px solid #000; }
+.swatches button.on { border-color: #fff; outline: 2px solid #a8323a; }
+.tilepal { display: flex; flex-wrap: wrap; gap: 3px; }
+.tilepal button { padding: 2px; line-height: 0; }
+.tilepal canvas { width: 32px; height: 32px; }
+.thumb { width: 24px; height: 24px; object-fit: contain; flex: none; }
+.list.levels { max-height: 190px; overflow: auto; }
+.hint { font-size: 11px; color: #716b8f; }
+.checker { background: repeating-conic-gradient(#2a2740 0 25%, #221f36 0 50%) 0 0 / 16px 16px; }
+#map { display: block; cursor: crosshair; touch-action: none; }
+#pix { cursor: crosshair; touch-action: none; border: 1px solid #4a4568; display: block; }
+.frames { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
+.frames button { padding: 3px; line-height: 0; min-width: 40px; }
+#playframe { position: fixed; inset: 0; background: #000; z-index: 10; display: flex; flex-direction: column; }
+#playframe iframe { flex: 1; border: 0; width: 100%; }
+#playframe .row { padding: 6px; margin: 0; background: #1c1a2e; }
+@media (max-width: 800px) {
+  body.editor { overflow: auto; }
+  main { flex-direction: column; flex: none; }
+  aside, aside.right { width: 100%; max-height: 42vh; border: 0; }
+  section.stage { height: 60vh; flex: none; }
+}

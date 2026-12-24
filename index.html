@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Emberforge</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body class="play">
+<canvas id="screen" width="320" height="180"></canvas>
+<a id="editlink" href="editor.html">EDITOR</a>
+<div id="touch">
+  <div class="pad">
+    <button data-act="left" class="l">&#9664;</button><button data-act="up" class="u">&#9650;</button>
+    <button data-act="down" class="d">&#9660;</button><button data-act="right" class="r">&#9654;</button>
+  </div>
+  <div class="acts">
+    <button data-act="heal">HEAL</button><button data-act="next">SWAP</button><button data-act="pause">II</button><button data-act="use">USE</button>
+    <button data-act="dash">DASH</button><button data-act="attack">HIT</button><button data-act="jump">JUMP</button>
+  </div>
+</div>
+<script src="data/game.js"></script>
+<script src="data/pack.js"></script>
+<script src="js/common.js"></script>
+<script src="js/abilities.js"></script>
+<script src="js/custom.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,147 @@
+/* Form editors for tiles, enemies, weapons, tools, NPCs, text and game settings. */
+(function (EF) {
+  'use strict';
+  const ed = EF.editor, h = ed.h;
+  const selected = {};
+  const spriteIds = () => Object.keys(ed.data.sprites);
+
+  /* field spec: [key, label, type, extra] */
+  const SCHEMAS = {
+    Tiles: { coll: 'tiles', fields: [['name', 'Name', 'text'], ['group', 'Palette group', 'text'], ['sprite', 'Art', 'art'], ['solid', 'Solid', 'bool'], ['oneway', 'One-way platform', 'bool'],
+      ['hazard', 'Hurts on touch', 'bool'], ['breakable', 'Breaks when struck', 'bool'], ['locked', 'Locked (opens with a key tool)', 'bool'], ['light', 'Light radius', 'num'], ['ice', 'Slippery', 'bool'], ['bounce', 'Bounce strength (0 = none)', 'num'], ['conveyor', 'Conveyor speed (negative = left)', 'num'],
+      ['climb', 'Climbable', 'bool'], ['liquid', 'Swimmable', 'bool'], ['crumble', 'Crumbles underfoot', 'bool'], ['anchor', 'Grapple point', 'bool'], ['needs', 'Gate: opens only with', 'need']] },
+    Enemies: { coll: 'enemies', fresh: { name: 'New enemy', sprite: 'crawler', behavior: 'walker', hp: 10, damage: 1, speed: 30, coins: 3, w: 12, h: 12, sight: 110, jump: 230, fireDelay: 2, shotSpeed: 100, weight: 1, dropChance: 100 },
+      fields: [['name', 'Name', 'text'], ['sprite', 'Sprite', 'sprite'], ['behavior', 'Behaviour', 'choice', EF.BEHAVIORS], ['hp', 'Health', 'num'], ['damage', 'Contact damage (hearts)', 'num'],
+        ['speed', 'Move speed', 'num'], ['coins', 'Coins dropped', 'num'], ['w', 'Hitbox width', 'num'], ['h', 'Hitbox height', 'num'], ['sight', 'Sight range (pixels)', 'num'],
+        ['jump', 'Jump strength (hopper, boss)', 'num'], ['fireDelay', 'Seconds between actions', 'num'], ['shotSpeed', 'Projectile speed', 'num'], ['weight', 'Knockback taken (0 to 1)', 'num'], ['drop', 'Also drops', 'reward'], ['dropChance', 'Drop chance (%)', 'num'], ['reward', 'Boss reward', 'reward'], ['music', 'Boss music', 'music'], ['sound', 'Death sound', 'sfx']] },
+    Weapons: { coll: 'weapons', fresh: { name: 'New weapon', sprite: 'sword', type: 'melee', damage: 5, reach: 22, size: 16, cooldown: 0.35, knockback: 120, cost: 0, speed: 200, color: '6' },
+      fields: [['name', 'Name', 'text'], ['sprite', 'Icon sprite', 'sprite'], ['type', 'Type', 'choice', ['melee', 'projectile']], ['damage', 'Damage', 'num'], ['reach', 'Reach / range (pixels)', 'num'],
+        ['size', 'Swing width', 'num'], ['cooldown', 'Cooldown (seconds)', 'num'], ['knockback', 'Knockback', 'num'], ['cost', 'Ember cost (projectile)', 'num'], ['speed', 'Projectile speed', 'num'], ['color', 'Swing colour', 'color'], ['sound', 'Attack sound', 'sfx']] },
+    Tools: { coll: 'tools', fresh: { name: 'New tool', sprite: 'key', ability: 'none', description: '' },
+      fields: [['name', 'Name', 'text'], ['sprite', 'Icon sprite', 'sprite'], ['ability', 'Ability', 'ability'], ['ability2', 'Second ability', 'ability'], ['description', 'Pickup message', 'long'],
+      ['speedBonus', 'Run speed bonus (%)', 'num'], ['jumpBonus', 'Jump bonus (%)', 'num'], ['damageBonus', 'Extra damage', 'num'], ['reachBonus', 'Extra reach (pixels)', 'num'],
+      ['extraHearts', 'Extra hearts', 'num'], ['magnet', 'Coin magnet range (pixels)', 'num'], ['lightRadius', 'Extra light radius', 'num'], ['hazardProof', 'Immune to spikes and lava', 'bool']] },
+    Items: { coll: 'items', fresh: { name: 'New item', sprite: 'shard', effect: 'none', amount: 1, description: '', hud: true, popup: false },
+      fields: [['name', 'Name', 'text'], ['sprite', 'Art', 'art'], ['effect', 'When picked up', 'choice', [['none', 'Just collect and count it'], ['heal', 'Heal hearts'], ['ember', 'Refill ember'], ['coins', 'Give coins'],
+        ['maxheart', 'Add max hearts'], ['damage', 'Permanent extra damage'], ['speed', 'Permanent speed (%)'], ['jump', 'Permanent jump (%)']]], ['amount', 'Amount', 'num'],
+        ['hud', 'Show count on screen', 'bool'], ['popup', 'Show a message box', 'bool'], ['description', 'Message', 'long'], ['sound', 'Pickup sound', 'sfx']] },
+    NPCs: { coll: 'npcs', fresh: { name: 'Stranger', sprite: 'npc_sage', text: '', shop: [] },
+      fields: [['name', 'Name', 'text'], ['sprite', 'Sprite', 'sprite'], ['text', 'Dialogue (from Text tab)', 'textref'], ['shop', 'Shop stock (leave empty for no shop)', 'shop'], ['sound', 'Greeting sound', 'sfx'],
+      ['question', 'Yes/No question, asked after the dialogue (empty = none)', 'long'], ['yesLabel', 'Text for the Yes choice', 'text'], ['noLabel', 'Text for the No choice', 'text'],
+      ['yesReply', 'Reply to Yes (blank line = new page)', 'long'], ['noReply', 'Reply to No', 'long'], ['yesCost', 'Yes costs coins', 'num'], ['yesNeeds', 'Yes requires (items are handed over)', 'need'],
+      ['yesGive', 'Yes gives', 'reward'], ['once', 'Only ask until accepted', 'bool'], ['doneReply', 'What they say afterwards', 'long']] },
+    Text: { coll: 'texts', fresh: { speaker: '', pages: ['...'] },
+      fields: [['speaker', 'Speaker name', 'text'], ['pages', 'Pages (separate pages with a blank line)', 'pages']] }
+  };
+
+  function control(obj, [key, , type, extra]) {
+    const v = obj[key];
+    const set = (val) => ed.edit(() => { obj[key] = val; });
+    if (type === 'text') return h('input', { value: v || '', onchange: (e) => set(e.target.value) });
+    if (type === 'num') return h('input', { type: 'number', step: 'any', value: v === undefined ? 0 : v, onchange: (e) => set(Number(e.target.value) || 0) });
+    if (type === 'bool') return h('input', { type: 'checkbox', checked: !!v, onchange: (e) => set(e.target.checked) });
+    if (type === 'long') return h('textarea', { rows: 3, value: v || '', onchange: (e) => set(e.target.value) });
+    if (type === 'pages') return h('textarea', { rows: 12, value: (v || []).join('\n\n'), onchange: (e) => set(e.target.value.split(/\n\s*\n/).map((s) => s.trim()).filter(Boolean)) });
+    if (type === 'choice') return ed.select(extra, v, set);
+    if (type === 'music') return ed.audioSelect('music', v, set, '(level music)');
+    if (type === 'sfx') return ed.audioSelect('sfx', v, set, '(default)');
+    if (type === 'ability') return ed.select(EF.ABILITIES.map((a) => [a, (EF.abilityInfo[a] || {}).label || a]), v || 'none', set);
+    if (type === 'need') {
+      const [kind, id, n] = String(v || '').split(':');
+      const opts = [['', '(nothing extra)'], ...ed.names('items').map(([k, name]) => ['item:' + k, 'Item: ' + name]), ...ed.names('tools').map(([k, name]) => ['tool:' + k, 'Tool: ' + name])];
+      return h('div', { class: 'row' },
+        ed.select(opts, v ? kind + ':' + id : '', (val) => set(!val ? '' : val.startsWith('item:') ? val + ':' + (n || 1) : val)),
+        kind === 'item' ? h('input', { type: 'number', min: 1, value: n || 1, style: 'width:70px', title: 'how many', onchange: (e) => set('item:' + id + ':' + Math.max(1, +e.target.value || 1)) }) : null);
+    }
+    if (type === 'art') return h('div', { class: 'row' }, ed.thumb(v), ed.select(spriteIds(), v, set),
+      ed.button('Draw new art', () => {
+        const base = 'art_' + String(obj.name || 'new').toLowerCase().replace(/[^a-z0-9]+/g, '_');
+        let id = base, i = 2;
+        while (ed.data.sprites[id]) id = base + '_' + i++;
+        ed.checkpoint();
+        ed.data.sprites[id] = ed.data.sprites[v] ? EF.clone(ed.data.sprites[v]) : { w: 16, h: 16, frames: [Array(16).fill('.'.repeat(16))] };
+        obj[key] = id; ed.changed(); ed.openSprite(id);
+      }, false, 'Make your own copy of this art and open the pixel editor'));
+    if (type === 'sprite') return h('div', { class: 'row' }, ed.thumb(v), ed.select(spriteIds(), v, set));
+    if (type === 'textref') return ed.select([['', '(none)'], ...Object.keys(ed.data.texts)], v || '', set);
+    if (type === 'reward') return ed.select([['', '(none)'], ...ed.giveOptions(v)], v || '', set);
+    if (type === 'color') return h('div', { class: 'swatches' }, ed.data.palette.map((c, i) => h('button', { type: 'button', style: 'background:' + c, class: v === EF.CHARS[i] ? 'on' : '', onclick: () => set(EF.CHARS[i]) })));
+    if (type === 'shop') {
+      const list = v || [];
+      return h('div', {},
+        list.map((item, i) => h('div', { class: 'row' },
+          ed.select(ed.giveOptions(item.give), item.give, (val) => ed.edit(() => { item.give = val; })),
+          h('input', { type: 'number', style: 'width:70px', value: item.price, title: 'price', onchange: (e) => ed.edit(() => { item.price = Math.max(0, +e.target.value || 0); }) }),
+          ed.button('x', () => ed.edit(() => { list.splice(i, 1); })))),
+        ed.button('+ Item', () => ed.edit(() => { obj[key] = list.concat({ give: 'heart', price: 20 }); })));
+    }
+    return h('span', {}, String(v));
+  }
+
+  function collectionTab(name) {
+    const sc = SCHEMAS[name];
+    ed.tabs.push({ name, render(main) {
+      const coll = ed.data[sc.coll], isTiles = Array.isArray(coll);
+      const keys = Object.keys(coll);
+      if (!keys.includes(selected[name])) selected[name] = keys[0];
+      const key = selected[name], item = coll[key];
+      const label = (k) => coll[k].name || (coll[k].speaker ? k + ' (' + coll[k].speaker + ')' : k);
+
+      const create = (copy) => {
+        if (isTiles) {
+          const used = new Set(coll.map((t) => t.char));
+          const char = 'abcdefghijklmnopqrstuvwxyzACDEFHJKLNOPQRSTUVWYZ0123456789@$&*+?!'.split('').find((c) => !used.has(c));
+          if (!char) return alert('No tile slots left.');
+          const base = copy ? EF.clone(item) : { name: 'New tile', group: 'Mine', sprite: 't_stone', solid: true, oneway: false, hazard: false, breakable: false, locked: false, light: 0 };
+          ed.edit(() => { coll.push(Object.assign(base, { char, id: 'tile_' + char, group: 'Mine' })); selected[name] = String(coll.length - 1); });
+        } else {
+          const id = ed.askId(sc.coll, copy ? key + '_copy' : '');
+          if (id) ed.edit(() => { coll[id] = EF.clone(copy ? item : sc.fresh); selected[name] = id; });
+        }
+      };
+      const remove = () => {
+        if (!confirm('Delete "' + label(key) + '"?' + (isTiles ? ' It will be removed from every level.' : ' Levels that use it will skip it.'))) return;
+        ed.edit(() => {
+          if (isTiles) {
+            const ch = item.char;
+            for (const L of Object.values(ed.data.levels)) for (const layer of ['tiles', 'back']) L[layer] = L[layer].map((r) => r.split(ch).join('.'));
+            coll.splice(+key, 1);
+          } else delete coll[key];
+        });
+      };
+
+      main.append(
+        h('aside', {},
+          h('div', { class: 'row' }, ed.button('New', () => create(false)), item && ed.button('Copy', () => create(true)), item && ed.button('Delete', remove)),
+          h('div', { class: 'list' }, keys.map((k) => ed.button([coll[k].sprite ? ed.thumb(coll[k].sprite) : null, label(k)], () => { selected[name] = k; ed.render(); }, k === key)))),
+        h('section', { class: 'stage' }, item
+          ? h('div', { class: 'form' }, h('h3', {}, isTiles ? 'Tile' : 'id: ' + key),
+            sc.fields.map((f) => (['shop', 'color', 'art', 'need'].includes(f[2]) ? h('div', { class: 'field' }, h('span', {}, f[1]), control(item, f)) : ed.field(f[1], control(item, f)))))
+          : h('p', { class: 'hint' }, 'Nothing here yet. Press New.')));
+    } });
+  }
+  Object.keys(SCHEMAS).forEach(collectionTab);
+
+  ed.tabs.push({ name: 'Game', render(main) {
+    const d = ed.data, m = d.meta, p = d.player;
+    const f = (obj, key, label, type, extra) => ed.field(label, control(obj, [key, label, type, extra]));
+    const spawns = d.levels[m.startLevel] ? d.levels[m.startLevel].entities.filter((e) => e.type === 'spawn').map((e) => e.name) : [];
+    main.append(h('section', { class: 'stage' }, h('div', { class: 'form' },
+      h('h3', {}, 'Story'),
+      f(m, 'title', 'Game title (also names the save slot)', 'text'), f(m, 'subtitle', 'Subtitle', 'text'),
+      ed.field('Start level', ed.select(ed.names('levels'), m.startLevel, (v) => ed.edit(() => { m.startLevel = v; }))),
+      ed.field('Start spawn point', ed.select(spawns, m.startSpawn, (v) => ed.edit(() => { m.startSpawn = v; }))),
+      f(m, 'winText', 'Message after defeating a boss', 'long'),
+      ed.field('Title screen music', ed.audioSelect('music', m.music, (v) => ed.edit(() => { m.music = v; }))),
+      h('h3', {}, 'Hero'),
+      f(p, 'hearts', 'Hearts', 'num'), f(p, 'speed', 'Run speed', 'num'), f(p, 'jump', 'Jump strength', 'num'), f(p, 'gravity', 'Gravity', 'num'),
+      f(p, 'dashSpeed', 'Dash speed', 'num'), f(p, 'emberPerHit', 'Ember gained per hit (max 99)', 'num'), f(p, 'healCost', 'Ember to heal one heart', 'num'), f(p, 'coins', 'Starting coins', 'num'),
+      ed.field('Starting weapon', ed.select([['', '(none: start unarmed)'], ...ed.names('weapons')], p.weapon || '', (v) => ed.edit(() => { p.weapon = v; }))),
+      h('div', { class: 'field' }, h('span', {}, 'Starting tools'), ed.names('tools').map(([id, n]) => h('label', { style: 'display:block' },
+        h('input', { type: 'checkbox', checked: p.tools.includes(id), onchange: (e) => ed.edit(() => { p.tools = p.tools.filter((t) => t !== id); if (e.target.checked) p.tools.push(id); }) }), ' ' + n))),
+      h('h3', {}, 'Hero animations'),
+      Object.keys(p.sprites).map((k) => f(p.sprites, k, k, 'sprite')),
+      h('h3', {}, 'Palette (32 colours)'),
+      h('div', { class: 'row' }, d.palette.map((c, i) => h('input', { type: 'color', value: c, style: 'width:36px;padding:0', onchange: (e) => ed.edit(() => { d.palette[i] = e.target.value; }) }))))));
+  } });
+})(window.EF);
