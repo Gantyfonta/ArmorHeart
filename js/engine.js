@@ -1053,9 +1053,9 @@
         else if (Math.abs(p.vx) > 10) { id = spr.run; frame = p.anim; }
         if (!(p.inv > 0 && Math.floor(this.time * 20) % 2)) {
           const hx = p.x + p.w / 2 - cx, hy = p.y + p.h - cy;
-          this.drawGear(true, hx, hy);
+          if (this.drawGear) this.drawGear(true, hx, hy);
           EF.drawSprite(g, data, id, hx, hy, { frame, flip: p.face < 0 });
-          this.drawGear(false, hx, hy);
+          if (this.drawGear) this.drawGear(false, hx, hy);
         }
         if (p.swing) this.drawSwing(p.swing, cx, cy);
         if (p.shield) EF.drawSprite(g, data, this.gadget.tool.sprite, p.x + p.w / 2 + p.face * 8 - cx, p.y + p.h + 1 - cy, { flip: p.face < 0 });

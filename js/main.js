@@ -1,6 +1,22 @@
 /* Boots the game: picks the data source, wires input, runs a fixed-step loop. */
 (function (EF) {
   'use strict';
+  const missing = [];
+  if (!window.EF_PACK3) missing.push('data/pack3.js');
+  if (!EF.Game.prototype.drawGear) missing.push('js/gear.js');
+  if (!EF.Game.prototype.openLoot) missing.push('js/loot.js');
+  let waiting = missing.length;
+  if (!waiting) return boot();
+  console.warn('index.html is out of date; loading ' + missing.join(', '));
+  for (const src of missing) {
+    const s = document.createElement('script');
+    s.src = src;
+    s.async = false;
+    s.onload = s.onerror = () => { if (!--waiting) boot(); };
+    document.body.appendChild(s);
+  }
+
+  function boot() {
   const params = new URLSearchParams(location.search);
   const canvas = document.getElementById('screen');
   let data = window.GAME_DATA;
@@ -93,4 +109,5 @@
   }
   requestAnimationFrame(frame);
   focus();
+  }
 })(window.EF);

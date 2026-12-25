@@ -78,13 +78,14 @@
         fileList('music'), fileList('sfx')),
       h('section', { class: 'stage' }, h('div', { class: 'form' },
         h('h3', {}, 'Replace built-in sounds'),
-        h('p', { class: 'hint' }, 'A file named like the sound (audio/sfx/jump.wav) is picked up automatically. Or choose any file here.'),
+        h('p', { class: 'hint' }, 'A listed file named like the sound (jump.wav) replaces it. Scan, then export game.js to publish the list. Or choose any file here.'),
         EF.SOUND_NAMES.map((name) => h('div', { class: 'row' },
           h('span', { style: 'width:60px' }, name),
           ed.audioSelect('sfx', d.sounds[name], (v) => ed.edit(() => { if (v) d.sounds[name] = v; else delete d.sounds[name]; }), '(automatic)'),
           ed.button('\u25B6', () => {
             if (d.sounds[name]) play('sfx', d.sounds[name]);
-            else EF.findSound(name, (file) => (file ? play('sfx', file) : EF.sfx(name)));
+            else if (EF.matchSound(d, name)) play('sfx', EF.matchSound(d, name));
+            else EF.sfx(name);
           }))),
         h('p', { class: 'hint' }, 'Music: pick it per level (Levels tab), for the title screen (Game tab) or for a boss (Enemies tab).'))));
   } });

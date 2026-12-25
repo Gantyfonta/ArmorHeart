@@ -1,5 +1,5 @@
 /* Sound: built-in synth, with your own files taking over when present.
- *   audio/sfx/<sound>.mp3|ogg|wav   replaces that built-in sound automatically
+ *   audio/sfx/<sound>.mp3|ogg|wav   replaces that built-in sound once it is in the editor's file list
  *   audio/music/<file>              chosen per level / title / boss in the editor */
 (function (EF) {
   'use strict';
@@ -36,7 +36,7 @@
     shoot: () => tone(600, 200, 0.15, 'square', 0.04),
     die: () => [392, 311, 233, 155].forEach((f, i) => tone(f, f * 0.9, 0.25, 'square', 0.06, i * 0.18))
   };
-  const EXT = ['mp3', 'ogg', 'wav'];
+  const EXT = ['mp3', 'ogg', 'wav', 'm4a'];
   const found = {};   // built-in sound name -> file discovered in audio/sfx
   const bad = {};     // files that failed to load
   let overrides = {};
@@ -45,23 +45,14 @@
   EF.SOUND_NAMES = Object.keys(SOUNDS);
   EF.audioURL = (folder, file) => 'audio/' + folder + '/' + file.split('/').map(encodeURIComponent).join('/');
 
-  /* Look for audio/sfx/<name>.<ext> and use the first one that loads. */
-  EF.findSound = function (name, done) {
-    let i = 0;
-    const next = () => {
-      if (i >= EXT.length) return done && done(null);
-      const file = name + '.' + EXT[i++];
-      const probe = new Audio();
-      probe.onloadedmetadata = () => done && done(file);
-      probe.onerror = next;
-      probe.preload = 'metadata';
-      probe.src = EF.audioURL('sfx', file);
-    };
-    next();
+  /* A listed file in audio/sfx named after a built-in sound replaces it. */
+  EF.matchSound = function (data, name) {
+    const list = (data.audio && data.audio.sfx) || [];
+    return list.find((f) => EXT.includes(f.split('.').pop().toLowerCase()) && f.slice(0, f.lastIndexOf('.')).toLowerCase() === name) || null;
   };
   EF.initAudio = function (data) {
     overrides = data.sounds || {};
-    for (const name of EF.SOUND_NAMES) if (!overrides[name]) EF.findSound(name, (file) => { if (file) found[name] = file; });
+    for (const name of EF.SOUND_NAMES) found[name] = EF.matchSound(data, name);
   };
 
   function playFile(file, fallback) {
