@@ -20,9 +20,9 @@ Anyone can open `editor.html` on your site, but their edits stay in their own br
 ## Controls
 | Action | Keys | Gamepad |
 |---|---|---|
-| Move / aim | Arrows, A S D | D-pad, stick |
-| Fall through a platform | Down or S | Down |
-| Jump (W rests beside a fire) | W, Space, Z | A |
+| Move / aim | Arrows, WASD | D-pad, stick |
+| Fall through a platform | Down, S | Down |
+| Jump | Space, Z | A |
 | Strike (down in air to pogo) | X, J | X |
 | Dash | Shift, C | RB / RT |
 | Heal (hold) | F, V | B |
@@ -49,6 +49,11 @@ Keep the arrival spawn a tile or two clear of the return exit.
 - **Tools tab:** combine up to two abilities with any stat bonuses.
 - **Gadgets** (grapple, blink, bomb, shield): **G** uses, **R** switches. Gamepad: LT and Select.
 - **Brand-new abilities:** write them in `js/custom.js`; they appear in the Tools tab.
+
+## Bosses, farming and loot boxes
+- **Boss messages:** set one per boss on the Enemies tab, or per placed boss on the Levels tab.
+- **Coin farming:** repeat kills of the same enemy pay less, then recover over time. Tune it on the Game tab.
+- **Loot boxes:** an item with the "Loot box" effect. Set prizes and weights on the Items tab, then sell it from an NPC.
 
 ## Audio
 Put files in `audio/music` and `audio/sfx`; each folder has a short note on naming.

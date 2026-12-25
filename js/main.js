@@ -33,7 +33,7 @@
   resize();
 
   const KEYS = {
-    ArrowLeft: ['left'], KeyA: ['left'], ArrowRight: ['right'], KeyD: ['right'], ArrowUp: ['up'], KeyW: ['w'], ArrowDown: ['down'], KeyS: ['down'],
+    ArrowLeft: ['left'], KeyA: ['left'], ArrowRight: ['right'], KeyD: ['right'], ArrowUp: ['up'], KeyW: ['up'], ArrowDown: ['down'], KeyS: ['down'],
     Space: ['jump'], KeyZ: ['jump'], KeyK: ['jump'], KeyX: ['attack'], KeyJ: ['attack'], ShiftLeft: ['dash'], ShiftRight: ['dash'], KeyC: ['dash'], KeyL: ['dash'],
     KeyF: ['heal'], KeyV: ['heal'], KeyQ: ['prev'], KeyE: ['next'], KeyG: ['use'], KeyR: ['cycle'], Escape: ['pause'], KeyP: ['pause'], Enter: ['start']
   };

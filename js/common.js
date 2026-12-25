@@ -33,8 +33,12 @@
     data.packs = data.packs || [];
     data.audio = data.audio || { music: [], sfx: [] };
     data.sounds = data.sounds || {};
-    const pack = window.EF_PACK;
-    if (!pack || data.packs.includes(pack.id)) return data;
+    const m = data.meta;
+    if (m.farmPercent === undefined) Object.assign(m, { farmPercent: 50, farmMinutes: 4, farmFloor: 0 });
+    for (const pack of [window.EF_PACK, window.EF_PACK3]) if (pack && !data.packs.includes(pack.id)) EF.addPack(data, pack);
+    return data;
+  };
+  EF.addPack = function (data, pack) {
     const renamed = {};
     for (const [id, s] of Object.entries(pack.sprites)) {
       let target = id;

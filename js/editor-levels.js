@@ -223,6 +223,9 @@
     const out = [h('h3', {}, 'Selected: ' + e.type)];
     const refs = { enemy: 'enemies', npc: 'npcs', sign: 'texts' };
     if (refs[e.type]) out.push(ed.field('Which', ed.select(ed.names(refs[e.type]).map(([id, n]) => [id, n + ' (' + id + ')']), e.ref, (v) => { ui.refs[e.type] = v; set('ref', v); })));
+    if (e.type === 'enemy' && (ed.data.enemies[e.ref] || {}).behavior === 'boss') {
+      out.push(ed.field('Defeat message for this boss only (optional)', h('textarea', { rows: 5, value: e.defeatText || '', onchange: (ev) => set('defeatText', ev.target.value.trim()) })));
+    }
     if (e.type === 'pickup') out.push(ed.field('Gives', ed.select(ed.giveOptions(e.give), e.give, (v) => { ui.refs.pickup = v; set('give', v); })));
     if (e.type === 'spawn') out.push(ed.field('Point name', h('input', { value: e.name, onchange: (ev) => set('name', ev.target.value.trim() || e.name) })));
     if (e.type === 'exit') {

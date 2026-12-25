@@ -34,7 +34,7 @@
     freshSave() {
       const p = this.data.player;
       return { tools: (p.tools || []).slice(), weapons: this.data.weapons[p.weapon] ? [p.weapon] : [], weapon: 0,
-        coins: p.coins || 0, hearts: p.hearts, items: {}, answered: {}, gadget: 0, damage: 0, speedUp: 0, jumpUp: 0, taken: {}, broken: {}, bosses: {}, bench: null, shade: null };
+        coins: p.coins || 0, hearts: p.hearts, items: {}, answered: {}, kills: {}, playTime: 0, gadget: 0, damage: 0, speedUp: 0, jumpUp: 0, taken: {}, broken: {}, bosses: {}, bench: null, shade: null };
     }
     readSave() {
       if (this.opt.playtest) return null;
@@ -86,13 +86,14 @@
       level.entities.forEach((e, i) => {
         const x = e.x * T + T / 2, y = (e.y + 1) * T, key = id + ':' + i;
         if (e.type === 'spawn') { anySpawn = anySpawn || e; if (e.name === spawnName) spawn = e; }
-        else if (e.type === 'enemy') this.addEnemy(e.ref, x, y, key);
+        else if (e.type === 'enemy') this.addEnemy(e.ref, x, y, key, e);
         else if (e.type === 'pickup') { if (!this.save.taken[key]) this.pickups.push({ x: x - 7, y: y - 15, w: 14, h: 14, give: e.give, key, fixed: true }); }
         else if (e.type === 'exit') this.exits.push({ x: e.x * T + 4, y: e.y * T, w: 8, h: (e.h || 2) * T, to: e.to, spawn: e.spawn, armed: false });
         else this.props.push({ type: e.type, ref: e.ref, x: x - 8, y: y - 16, w: 16, h: 16, cx: x, by: y });
       });
       const s = this.save.shade;
       if (s && s.level === id) this.enemies.push({ shade: true, def: { sprite: 'shade', damage: 0, behavior: 'shade', coins: 0 }, x: s.x, y: s.y, w: 12, h: 14, vx: 0, vy: 0, hp: 5, face: 1, t: 0, flash: 0 });
+      this.dialogQueue = []; this.lootQueue = [];
       const p = this.player;
       const sp = spawn || anySpawn || { x: 2, y: 2 };
       const px = at ? at.x : sp.x, py = at ? at.y : sp.y;
@@ -104,11 +105,11 @@
       this.centerCamera(true);
     }
 
-    addEnemy(ref, x, y, key) {
+    addEnemy(ref, x, y, key, placed) {
       const def = this.data.enemies[ref];
       if (!def) return;
       if (def.behavior === 'boss' && this.save.bosses[key]) return;
-      this.enemies.push({ def, key, x: x - def.w / 2, y: y - def.h, w: def.w, h: def.h, vx: 0, vy: 0,
+      this.enemies.push({ def, key, defeatText: (placed || {}).defeatText, x: x - def.w / 2, y: y - def.h, w: def.w, h: def.h, vx: 0, vy: 0,
         hp: def.hp, face: -1, t: Math.random() * 2, flash: 0, ground: false, mode: 'idle', home: { x, y } });
     }
 
@@ -203,6 +204,7 @@
       const [kind, id] = String(spec || '').split(':');
       const say = (title, body) => { if (!silent) this.openDialog(title, [body]); };
       if (kind === 'coins') { this.save.coins += Number(id) || 1; EF.sfx('coin'); this.toast('+' + (Number(id) || 1) + ' coins'); }
+      else if (kind === 'item' && this.data.items[id] && this.data.items[id].effect === 'lootbox') { this.openLoot(id); }
       else if (kind === 'item' && this.data.items[id]) {
         const it = this.data.items[id], amount = Number(it.amount) || 0, p = this.player;
         this.save.items[id] = this.count(id) + 1;
@@ -230,8 +232,12 @@
     toast(msg) { this.toastMsg = msg; this.toastT = 1.6; }
 
     openDialog(speaker, pages, after) {
+      if (this.state === 'dialog' || this.state === 'loot') { this.dialogQueue.push([speaker, pages, after]); return; }
       this.dialog = { speaker, pages: pages.length ? pages : ['...'], page: 0, chars: 0, after };
       this.state = 'dialog';
+    }
+    nextDialog() {
+      if (this.state === 'play' && this.dialogQueue.length) this.openDialog(...this.dialogQueue.shift());
     }
     openText(id, after) {
       const t = this.data.texts[id];
@@ -242,10 +248,6 @@
     update(dt) {
       const inp = this.input, pr = inp.pressed;
       this.time += dt;
-      if (pr.w && this.state !== 'play') { // in menus W moves up
-        pr.up = true;
-        if (this.state === 'title' && !this.readSave()) pr.jump = true;
-      }
       this.updateMusic();
       if (this.state === 'title') {
         const items = this.readSave() ? 2 : 1;
@@ -254,6 +256,7 @@
       } else if (this.state === 'dialog') this.updateDialog(dt);
       else if (this.state === 'shop') this.updateShop();
       else if (this.state === 'ask') this.updateAsk();
+      else if (this.state === 'loot') this.updateLoot(dt);
       else if (this.state === 'pause') {
         if (pr.pause || pr.start || pr.jump) this.state = 'play';
         if (pr.attack && !this.opt.playtest) this.state = 'title';
@@ -283,14 +286,16 @@
       this.toastT = Math.max(0, (this.toastT || 0) - dt);
       // resting by a fire: the world waits
       if (this.sleep > 0) { this.sleep -= dt; return; }
-      this.readW();
-      if (this.state !== 'play') return;
       if (this.freeze > 0) { // hit-stop: keep button presses for the next live frame
         this.freeze -= dt; this.player.buffer = pr.jump ? 0.12 : this.player.buffer; return;
       }
+      this.save.playTime += dt;
       this.updatePlayer(dt);
       if (this.state !== 'play') return;
       this.updateEnemies(dt);
+      // with several bosses in a room, the health bar follows the closest
+      const bosses = this.enemies.filter((e) => e.def.behavior === 'boss');
+      if (bosses.length > 1) this.boss = bosses.reduce((a, b) => (Math.abs(b.x - this.player.x) < Math.abs(a.x - this.player.x) ? b : a));
       this.updateShots(dt);
       this.updateBombs(dt);
       this.updateCrumbling(dt);
@@ -299,17 +304,6 @@
       this.centerCamera(false, dt);
     }
 
-    /* W jumps, except beside a fire (rest) or on a ladder (climb). */
-    readW() {
-      const p = this.player, pr = this.input.pressed, held = this.input.held;
-      if (pr.w) {
-        const fire = p.ground && this.props.find((o) => o.type === 'bench' && overlap(p, o));
-        const here = this.tileAt(Math.floor((p.x + p.w / 2) / T), Math.floor((p.y + p.h / 2) / T));
-        if (fire) { pr.w = false; held.w = false; this.interact(fire); return; }
-        if (!(here && here.climb)) pr.jump = true;
-      }
-      if (held.w) held.jump = true;
-    }
     /* True when everything under the feet is a one-way platform. */
     onPlatform() {
       const p = this.player;
@@ -384,13 +378,13 @@
       if (!p.ground && this.has('walljump') && dir && this.boxHitsSolid(p.x + dir, p.y, p.w, p.h - 4) && !this.isEdge(p, dir)) p.wall = dir;
 
       // ladders
-      if (here.climb && (held.up || held.w || (held.down && !p.ground))) p.climbing = true;
+      if (here.climb && (held.up || (held.down && !p.ground))) p.climbing = true;
       else if (held.down && under.climb) p.climbing = true;
       if (!here.climb && !under.climb) p.climbing = false;
       if (p.climbing) {
         if (p.buffer > 0) { p.climbing = false; p.vy = -jumpV * 0.8; p.buffer = 0; EF.sfx('jump'); }
         else {
-          p.vx = dir * speed * 0.6; p.vy = ((held.down ? 1 : 0) - (held.up || held.w ? 1 : 0)) * 70;
+          p.vx = dir * speed * 0.6; p.vy = ((held.down ? 1 : 0) - (held.up ? 1 : 0)) * 70;
           if (dir) p.face = dir;
           p.airJump = p.airDash = true;
           this.move(p, dt, !!held.down);
@@ -647,6 +641,18 @@
       EF.sfx('hit');
       if (e.hp <= 0) this.killEnemy(e);
     }
+    /* How much of its loot an enemy still pays. Each repeat kill of the same placed
+       enemy pays less; it recovers one step for every few minutes of play. */
+    rewardShare(key) {
+      const m = this.data.meta;
+      const keep = clamp(Number(m.farmPercent), 0, 100) / 100;
+      const wait = Math.max(0, Number(m.farmMinutes)) * 60;
+      const k = this.save.kills[key] || { n: 0, at: this.save.playTime };
+      const recovered = wait ? Math.floor((this.save.playTime - k.at) / wait) : k.n;
+      const n = Math.max(0, k.n - recovered);
+      this.save.kills[key] = { n: n + 1, at: this.save.playTime };
+      return n ? Math.max(clamp(Number(m.farmFloor) || 0, 0, 100) / 100, Math.pow(keep, n)) : 1;
+    }
     killEnemy(e) {
       e.dead = true;
       if (e.def.sound) EF.sfx('hit', e.def.sound);
@@ -656,16 +662,21 @@
         this.save.coins += this.save.shade ? this.save.shade.coins : 0;
         this.save.shade = null; this.toast('Coins reclaimed'); EF.sfx('get'); return;
       }
-      for (let i = 0; i < Math.min(30, e.def.coins || 0); i++) {
-        const value = i === 29 ? e.def.coins - 29 : 1;
+      const share = e.def.behavior === 'boss' ? 1 : this.rewardShare(e.key);
+      const coins = Math.floor((Number(e.def.coins) || 0) * share + Math.random() * 0.999);
+      for (let i = 0; i < Math.min(30, coins); i++) {
+        const value = i === 29 ? coins - 29 : 1;
         this.pickups.push({ x: cx - 3, y: cy - 3, w: 6, h: 6, vx: (Math.random() - 0.5) * 120, vy: -80 - Math.random() * 120, give: 'coins:' + value, wait: 0.35 });
       }
-      if (e.def.drop && Math.random() * 100 < (Number(e.def.dropChance) || 100)) {
+      if (e.def.drop && Math.random() * 100 < (Number(e.def.dropChance) || 100) * share) {
         this.pickups.push({ x: cx - 3, y: cy - 3, w: 6, h: 6, vx: 0, vy: -150, give: e.def.drop, wait: 0.35 });
       }
       if (e.def.behavior === 'boss') {
         this.save.bosses[e.key] = true; this.boss = null; this.shake = 10; this.shots = [];
-        this.openDialog(e.def.name, [this.data.meta.winText || 'Victory.'], () => { if (e.def.reward) this.give(e.def.reward); });
+        const raw = [e.defeatText, e.def.defeatText, this.data.meta.winText, 'Victory.'].find((v) => v && v.length);
+        const pages = (Array.isArray(raw) ? raw : String(raw).split(/\n\s*\n/)).map((t) => t.trim()).filter(Boolean);
+        this.boss = this.enemies.find((o) => !o.dead && o.def.behavior === 'boss') || null;
+        this.openDialog(e.def.name, pages, () => { if (e.def.reward) this.give(e.def.reward); });
         this.writeSave();
       }
     }
@@ -897,7 +908,7 @@
       if (Math.floor(d.chars / 3) !== before) EF.sfx('talk');
       if (pr.jump || pr.attack || pr.up || pr.start) {
         if (d.chars < full) d.chars = full;
-        else if (++d.page >= d.pages.length) { this.state = 'play'; this.dialog = null; this.player.buffer = 0; if (d.after) d.after(); }
+        else if (++d.page >= d.pages.length) { this.state = 'play'; this.dialog = null; this.player.buffer = 0; if (d.after) d.after(); this.nextDialog(); }
         else d.chars = 0;
       }
     }
@@ -912,6 +923,8 @@
         if (this.soldOut(item, s.sel)) return;
         if (this.save.coins < item.price) { EF.sfx('hit'); this.toast('Not enough coins'); this.toastT = 1.6; return; }
         this.save.coins -= item.price;
+        const [kind, id] = item.give.split(':');
+        if (kind === 'item' && (this.data.items[id] || {}).effect === 'lootbox') { this.openLoot(id); return; } // buy as many as you like
         this.save.taken[this.shopKey(item, s.sel)] = true;
         this.give(item.give, true);
         this.writeSave();
@@ -998,7 +1011,7 @@
         if (o.type === 'npc') sprite = (data.npcs[o.ref] || {}).sprite;
         EF.drawSprite(g, data, sprite, o.cx - cx, o.by - cy, { frame: this.time * (o.type === 'bench' ? 6 : 1.5), flip: o.type === 'npc' && p.x < o.cx });
         if (this.state === 'play' && p.ground && overlap(p, o)) {
-          const label = o.type === 'bench' ? 'W: REST' : o.type === 'sign' ? 'UP: READ' : 'UP: TALK';
+          const label = o.type === 'bench' ? 'UP: REST' : o.type === 'sign' ? 'UP: READ' : 'UP: TALK';
           this.plate(label, o.cx - cx, o.by - cy - 30);
         }
       }
@@ -1038,13 +1051,18 @@
         else if (p.wall && p.vy > 0) id = spr.wall;
         else if (!p.ground) id = p.vy < 0 ? spr.jump : spr.fall;
         else if (Math.abs(p.vx) > 10) { id = spr.run; frame = p.anim; }
-        if (!(p.inv > 0 && Math.floor(this.time * 20) % 2)) EF.drawSprite(g, data, id, p.x + p.w / 2 - cx, p.y + p.h - cy, { frame, flip: p.face < 0 });
+        if (!(p.inv > 0 && Math.floor(this.time * 20) % 2)) {
+          const hx = p.x + p.w / 2 - cx, hy = p.y + p.h - cy;
+          this.drawGear(true, hx, hy);
+          EF.drawSprite(g, data, id, hx, hy, { frame, flip: p.face < 0 });
+          this.drawGear(false, hx, hy);
+        }
         if (p.swing) this.drawSwing(p.swing, cx, cy);
         if (p.shield) EF.drawSprite(g, data, this.gadget.tool.sprite, p.x + p.w / 2 + p.face * 8 - cx, p.y + p.h + 1 - cy, { flip: p.face < 0 });
         if (p.pound) { g.fillStyle = '#fff'; for (const o of [-3, 2, 9]) g.fillRect(Math.round(p.x + o - cx), Math.round(p.y - 8 - cy), 1, 7); }
       }
       for (const s of this.shots) EF.drawSprite(g, data, s.sprite, s.x + s.w / 2 - cx, s.y + s.h / 2 + 4 - cy, { frame: this.time * 12, flip: s.vx < 0 });
-      for (const q of this.particles) { g.fillStyle = q.color; g.fillRect(Math.round(q.x - cx), Math.round(q.y - cy), q.size, q.size); }
+      if (this.state !== 'loot') for (const q of this.particles) { g.fillStyle = q.color; g.fillRect(Math.round(q.x - cx), Math.round(q.y - cy), q.size, q.size); }
 
       if (this.level.dark) this.drawDarkness(cx, cy);
       this.drawHud();
@@ -1052,6 +1070,7 @@
       if (this.state === 'dialog') this.drawDialog();
       if (this.state === 'shop') this.drawShop();
       if (this.state === 'ask') this.drawAsk();
+      if (this.state === 'loot') this.drawLoot();
       if (this.sleep > 0) {
         g.fillStyle = 'rgba(4,3,10,' + clamp(Math.min(this.sleep, 1.6 - this.sleep) * 3, 0, 1) + ')'; g.fillRect(0, 0, W, H);
         this.center('RESTING', 78, '#f2a14a', 2);
@@ -1060,7 +1079,7 @@
       if (this.state === 'pause') {
         g.fillStyle = 'rgba(8,6,16,.8)'; g.fillRect(0, 0, W, H);
         this.center('PAUSED', 26, '#ffe07a', 3);
-        ['A/D  ARROWS  MOVE', 'W/SPACE/Z  JUMP    DOWN  DROP', 'X/J  STRIKE (ARROW UP/DOWN TO AIM)', 'SHIFT/C  DASH', 'HOLD F  HEAL', 'Q/E  WEAPON   G  USE GADGET   R  SWAP GADGET'].forEach((l, i) => this.center(l, 56 + i * 10, '#d8d6e8'));
+        ['ARROWS/WASD  MOVE', 'SPACE/Z  JUMP    DOWN  DROP', 'X/J  STRIKE (WITH UP/DOWN TO AIM)', 'SHIFT/C  DASH', 'HOLD F  HEAL', 'Q/E  WEAPON   G  USE GADGET   R  SWAP GADGET'].forEach((l, i) => this.center(l, 56 + i * 10, '#d8d6e8'));
         const gap = Math.min(20, 300 / Math.max(1, this.save.tools.length));
         this.save.tools.forEach((id, i) => { const t = data.tools[id]; if (t) EF.drawSprite(g, data, t.sprite, W / 2 - (this.save.tools.length - 1) * gap / 2 + i * gap, 144); });
         this.center(this.opt.playtest ? 'ESC: RESUME' : 'ESC: RESUME    X: TITLE', 160, '#a39fbc');

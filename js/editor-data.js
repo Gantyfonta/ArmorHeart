@@ -13,18 +13,18 @@
     Enemies: { coll: 'enemies', fresh: { name: 'New enemy', sprite: 'crawler', behavior: 'walker', hp: 10, damage: 1, speed: 30, coins: 3, w: 12, h: 12, sight: 110, jump: 230, fireDelay: 2, shotSpeed: 100, weight: 1, dropChance: 100 },
       fields: [['name', 'Name', 'text'], ['sprite', 'Sprite', 'sprite'], ['behavior', 'Behaviour', 'choice', EF.BEHAVIORS], ['hp', 'Health', 'num'], ['damage', 'Contact damage (hearts)', 'num'],
         ['speed', 'Move speed', 'num'], ['coins', 'Coins dropped', 'num'], ['w', 'Hitbox width', 'num'], ['h', 'Hitbox height', 'num'], ['sight', 'Sight range (pixels)', 'num'],
-        ['jump', 'Jump strength (hopper, boss)', 'num'], ['fireDelay', 'Seconds between actions', 'num'], ['shotSpeed', 'Projectile speed', 'num'], ['weight', 'Knockback taken (0 to 1)', 'num'], ['drop', 'Also drops', 'reward'], ['dropChance', 'Drop chance (%)', 'num'], ['reward', 'Boss reward', 'reward'], ['music', 'Boss music', 'music'], ['sound', 'Death sound', 'sfx']] },
+        ['jump', 'Jump strength (hopper, boss)', 'num'], ['fireDelay', 'Seconds between actions', 'num'], ['shotSpeed', 'Projectile speed', 'num'], ['weight', 'Knockback taken (0 to 1)', 'num'], ['drop', 'Also drops', 'reward'], ['dropChance', 'Drop chance (%)', 'num'], ['reward', 'Boss reward', 'reward'], ['defeatText', 'Boss defeat message (blank line = new page; empty = default on Game tab)', 'pages'], ['music', 'Boss music', 'music'], ['sound', 'Death sound', 'sfx']] },
     Weapons: { coll: 'weapons', fresh: { name: 'New weapon', sprite: 'sword', type: 'melee', damage: 5, reach: 22, size: 16, cooldown: 0.35, knockback: 120, cost: 0, speed: 200, color: '6' },
       fields: [['name', 'Name', 'text'], ['sprite', 'Icon sprite', 'sprite'], ['type', 'Type', 'choice', ['melee', 'projectile']], ['damage', 'Damage', 'num'], ['reach', 'Reach / range (pixels)', 'num'],
-        ['size', 'Swing width', 'num'], ['cooldown', 'Cooldown (seconds)', 'num'], ['knockback', 'Knockback', 'num'], ['cost', 'Ember cost (projectile)', 'num'], ['speed', 'Projectile speed', 'num'], ['color', 'Swing colour', 'color'], ['sound', 'Attack sound', 'sfx']] },
+        ['size', 'Swing width', 'num'], ['cooldown', 'Cooldown (seconds)', 'num'], ['knockback', 'Knockback', 'num'], ['cost', 'Ember cost (projectile)', 'num'], ['speed', 'Projectile speed', 'num'], ['color', 'Swing colour', 'color'], ['hold', 'How it is held', 'choice', [['', 'Automatic'], ['swing', 'Swung (icon points up-right)'], ['upright', 'Small, upright']]], ['sound', 'Attack sound', 'sfx']] },
     Tools: { coll: 'tools', fresh: { name: 'New tool', sprite: 'key', ability: 'none', description: '' },
       fields: [['name', 'Name', 'text'], ['sprite', 'Icon sprite', 'sprite'], ['ability', 'Ability', 'ability'], ['ability2', 'Second ability', 'ability'], ['description', 'Pickup message', 'long'],
       ['speedBonus', 'Run speed bonus (%)', 'num'], ['jumpBonus', 'Jump bonus (%)', 'num'], ['damageBonus', 'Extra damage', 'num'], ['reachBonus', 'Extra reach (pixels)', 'num'],
-      ['extraHearts', 'Extra hearts', 'num'], ['magnet', 'Coin magnet range (pixels)', 'num'], ['lightRadius', 'Extra light radius', 'num'], ['hazardProof', 'Immune to spikes and lava', 'bool']] },
+      ['extraHearts', 'Extra hearts', 'num'], ['magnet', 'Coin magnet range (pixels)', 'num'], ['lightRadius', 'Extra light radius', 'num'], ['hazardProof', 'Immune to spikes and lava', 'bool'], ['wear', 'Where it shows on the hero', 'choice', EF.WEAR], ['wornSprite', 'Worn art (optional)', 'worn']] },
     Items: { coll: 'items', fresh: { name: 'New item', sprite: 'shard', effect: 'none', amount: 1, description: '', hud: true, popup: false },
       fields: [['name', 'Name', 'text'], ['sprite', 'Art', 'art'], ['effect', 'When picked up', 'choice', [['none', 'Just collect and count it'], ['heal', 'Heal hearts'], ['ember', 'Refill ember'], ['coins', 'Give coins'],
-        ['maxheart', 'Add max hearts'], ['damage', 'Permanent extra damage'], ['speed', 'Permanent speed (%)'], ['jump', 'Permanent jump (%)']]], ['amount', 'Amount', 'num'],
-        ['hud', 'Show count on screen', 'bool'], ['popup', 'Show a message box', 'bool'], ['description', 'Message', 'long'], ['sound', 'Pickup sound', 'sfx']] },
+        ['maxheart', 'Add max hearts'], ['damage', 'Permanent extra damage'], ['speed', 'Permanent speed (%)'], ['jump', 'Permanent jump (%)'], ['lootbox', 'Loot box: smash it and spin']]], ['amount', 'Amount', 'num'],
+        ['hud', 'Show count on screen', 'bool'], ['popup', 'Show a message box', 'bool'], ['description', 'Message', 'long'], ['sound', 'Pickup sound', 'sfx'], ['loot', 'Prizes (higher weight = more likely)', 'loot']] },
     NPCs: { coll: 'npcs', fresh: { name: 'Stranger', sprite: 'npc_sage', text: '', shop: [] },
       fields: [['name', 'Name', 'text'], ['sprite', 'Sprite', 'sprite'], ['text', 'Dialogue (from Text tab)', 'textref'], ['shop', 'Shop stock (leave empty for no shop)', 'shop'], ['sound', 'Greeting sound', 'sfx'],
       ['question', 'Yes/No question, asked after the dialogue (empty = none)', 'long'], ['yesLabel', 'Text for the Yes choice', 'text'], ['noLabel', 'Text for the No choice', 'text'],
@@ -43,6 +43,20 @@
     if (type === 'long') return h('textarea', { rows: 3, value: v || '', onchange: (e) => set(e.target.value) });
     if (type === 'pages') return h('textarea', { rows: 12, value: (v || []).join('\n\n'), onchange: (e) => set(e.target.value.split(/\n\s*\n/).map((s) => s.trim()).filter(Boolean)) });
     if (type === 'choice') return ed.select(extra, v, set);
+    if (type === 'worn') return h('div', { class: 'row' }, v ? ed.thumb(v) : null, ed.select([['', '(automatic)'], ...spriteIds()], v || '', set));
+    if (type === 'loot') {
+      const list = v || [];
+      const total = list.reduce((s, e) => s + (Number(e.weight) || 0), 0) || 1;
+      const options = (cur) => [['nothing', 'Nothing'], ...ed.giveOptions(cur).filter(([g]) => !(g.startsWith('item:') && ed.data.items[g.slice(5)].effect === 'lootbox'))];
+      return h('div', {},
+        list.map((e, i) => h('div', { class: 'row' },
+          ed.select(options(e.give), e.give, (val) => ed.edit(() => { e.give = val; })),
+          h('input', { type: 'number', min: 0, style: 'width:70px', value: e.weight, title: 'weight', onchange: (ev) => ed.edit(() => { e.weight = Math.max(0, +ev.target.value || 0); }) }),
+          h('span', { class: 'hint', style: 'width:38px' }, Math.round((Number(e.weight) || 0) / total * 100) + '%'),
+          ed.button('x', () => ed.edit(() => { list.splice(i, 1); })))),
+        ed.button('+ Prize', () => ed.edit(() => { obj[key] = list.concat({ give: 'coins:10', weight: 10 }); })),
+        h('p', { class: 'hint' }, 'Weapons and tools the player already owns drop off the wheel.'));
+    }
     if (type === 'music') return ed.audioSelect('music', v, set, '(level music)');
     if (type === 'sfx') return ed.audioSelect('sfx', v, set, '(default)');
     if (type === 'ability') return ed.select(EF.ABILITIES.map((a) => [a, (EF.abilityInfo[a] || {}).label || a]), v || 'none', set);
@@ -116,7 +130,7 @@
           h('div', { class: 'list' }, keys.map((k) => ed.button([coll[k].sprite ? ed.thumb(coll[k].sprite) : null, label(k)], () => { selected[name] = k; ed.render(); }, k === key)))),
         h('section', { class: 'stage' }, item
           ? h('div', { class: 'form' }, h('h3', {}, isTiles ? 'Tile' : 'id: ' + key),
-            sc.fields.map((f) => (['shop', 'color', 'art', 'need'].includes(f[2]) ? h('div', { class: 'field' }, h('span', {}, f[1]), control(item, f)) : ed.field(f[1], control(item, f)))))
+            sc.fields.filter((f) => f[2] !== 'loot' || item.effect === 'lootbox').map((f) => (['shop', 'color', 'art', 'need', 'loot', 'worn'].includes(f[2]) ? h('div', { class: 'field' }, h('span', {}, f[1]), control(item, f)) : ed.field(f[1], control(item, f)))))
           : h('p', { class: 'hint' }, 'Nothing here yet. Press New.')));
     } });
   }
@@ -131,7 +145,11 @@
       f(m, 'title', 'Game title (also names the save slot)', 'text'), f(m, 'subtitle', 'Subtitle', 'text'),
       ed.field('Start level', ed.select(ed.names('levels'), m.startLevel, (v) => ed.edit(() => { m.startLevel = v; }))),
       ed.field('Start spawn point', ed.select(spawns, m.startSpawn, (v) => ed.edit(() => { m.startSpawn = v; }))),
-      f(m, 'winText', 'Message after defeating a boss', 'long'),
+      f(m, 'winText', 'Default boss defeat message (used when a boss has none)', 'long'),
+      h('h3', {}, 'Coin farming limit'),
+      f(m, 'farmPercent', 'Each repeat kill pays this % of the previous one (100 = no limit)', 'num'),
+      f(m, 'farmMinutes', 'Minutes of play to recover one step (0 = never limit)', 'num'),
+      f(m, 'farmFloor', 'Never pay less than this %', 'num'),
       ed.field('Title screen music', ed.audioSelect('music', m.music, (v) => ed.edit(() => { m.music = v; }))),
       h('h3', {}, 'Hero'),
       f(p, 'hearts', 'Hearts', 'num'), f(p, 'speed', 'Run speed', 'num'), f(p, 'jump', 'Jump strength', 'num'), f(p, 'gravity', 'Gravity', 'num'),

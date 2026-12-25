@@ -32,7 +32,7 @@
     for (const c of ['enemies', 'weapons', 'tools', 'items', 'npcs']) for (const [id, v] of Object.entries(d[c])) if (v.sprite === ui.id) used.push(c + '/' + id);
     for (const t of d.tiles) if (t.sprite === ui.id) used.push('tiles/' + t.name);
     if (Object.values(d.player.sprites).includes(ui.id)) used.push('player');
-    if (['coin', 'heart', 'bench', 'sign', 'bolt', 'seed', 'shade', 'bomb'].includes(ui.id)) used.push('the engine');
+    if (['coin', 'heart', 'bench', 'sign', 'bolt', 'seed', 'shade', 'bomb'].includes(ui.id) || ui.id.startsWith('worn_')) used.push('the engine');
     if (!confirm('Delete sprite "' + ui.id + '"?' + (used.length ? '\nStill used by: ' + used.join(', ') : ''))) return;
     ed.edit(() => { delete d.sprites[ui.id]; ui.id = Object.keys(d.sprites)[0]; ui.frame = 0; });
   }
