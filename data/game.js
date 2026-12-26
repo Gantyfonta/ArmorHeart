@@ -20,9 +20,7 @@ window.GAME_DATA = {
   "emberPerHit": 11,
   "healCost": 33,
   "weapon": "",
-  "tools": [
-   "dash"
-  ],
+  "tools": [],
   "coins": 0,
   "sprites": {
    "idle": "hero_idle",
