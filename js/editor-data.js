@@ -8,8 +8,8 @@
   /* field spec: [key, label, type, extra] */
   const SCHEMAS = {
     Tiles: { coll: 'tiles', fields: [['name', 'Name', 'text'], ['group', 'Palette group', 'text'], ['sprite', 'Art', 'art'], ['solid', 'Solid', 'bool'], ['oneway', 'One-way platform', 'bool'],
-      ['hazard', 'Hurts on touch', 'bool'], ['breakable', 'Breaks when struck', 'bool'], ['locked', 'Locked (opens with a key tool)', 'bool'], ['light', 'Light radius', 'num'], ['ice', 'Slippery', 'bool'], ['bounce', 'Bounce strength (0 = none)', 'num'], ['conveyor', 'Conveyor speed (negative = left)', 'num'],
-      ['climb', 'Climbable', 'bool'], ['liquid', 'Swimmable', 'bool'], ['crumble', 'Crumbles underfoot', 'bool'], ['anchor', 'Grapple point', 'bool'], ['needs', 'Gate: opens only with', 'need']] },
+      ['hazard', 'Hurts on touch', 'bool'], ['breakable', 'Breaks when struck', 'bool'], ['locked', 'Locked (opening uses up one key)', 'bool'], ['light', 'Light radius', 'num'], ['ice', 'Slippery', 'bool'], ['bounce', 'Bounce strength (0 = none)', 'num'], ['conveyor', 'Conveyor speed (negative = left)', 'num'],
+      ['climb', 'Climbable', 'bool'], ['liquid', 'Swimmable', 'bool'], ['crumble', 'Crumbles underfoot', 'bool'], ['anchor', 'Grapple point', 'bool'], ['needs', 'Gate: opens only with', 'need'], ['keeps', 'Gate does NOT use up the key or items', 'bool']] },
     Enemies: { coll: 'enemies', fresh: { name: 'New enemy', sprite: 'crawler', behavior: 'walker', hp: 10, damage: 1, speed: 30, coins: 3, w: 12, h: 12, sight: 110, jump: 230, fireDelay: 2, shotSpeed: 100, weight: 1, dropChance: 100, movement: 'walk', order: 'random', phaseAt: 50, rage: 1.4 },
       fields: [['name', 'Name', 'text'], ['sprite', 'Sprite', 'sprite'], ['behavior', 'Behaviour', 'choice', EF.BEHAVIORS], ['hp', 'Health', 'num'], ['damage', 'Contact damage (hearts)', 'num'],
         ['speed', 'Move speed', 'num'], ['coins', 'Coins dropped', 'num'], ['w', 'Hitbox width', 'num'], ['h', 'Hitbox height', 'num'], ['sight', 'Sight range (pixels)', 'num'],
@@ -30,7 +30,7 @@
     NPCs: { coll: 'npcs', fresh: { name: 'Stranger', sprite: 'npc_sage', text: '', shop: [], roam: false, roamRange: 3, roamSpeed: 22 },
       fields: [['name', 'Name', 'text'], ['sprite', 'Sprite', 'sprite'], ['text', 'Dialogue (from Text tab)', 'textref'], ['shop', 'Shop stock (leave empty for no shop)', 'shop'], ['roam', 'Wanders around', 'bool'], ['roamRange', 'Wander distance (tiles each way)', 'num'], ['roamSpeed', 'Walk speed', 'num'], ['sound', 'Greeting sound', 'sfx'],
       ['question', 'Yes/No question, asked after the dialogue (empty = none)', 'long'], ['yesLabel', 'Text for the Yes choice', 'text'], ['noLabel', 'Text for the No choice', 'text'],
-      ['yesReply', 'Reply to Yes (blank line = new page)', 'long'], ['noReply', 'Reply to No', 'long'], ['yesCost', 'Yes costs coins', 'num'], ['yesNeeds', 'Yes requires (items are handed over)', 'need'],
+      ['yesReply', 'Reply to Yes (blank line = new page)', 'long'], ['noReply', 'Reply to No', 'long'], ['yesCost', 'Yes costs coins', 'num'], ['yesNeeds', 'Yes requires (items and keys are handed over)', 'need'],
       ['yesGive', 'Yes gives', 'reward'], ['once', 'Only ask until accepted', 'bool'], ['doneReply', 'What they say afterwards', 'long']] },
     Text: { coll: 'texts', fresh: { speaker: '', pages: ['...'] },
       fields: [['speaker', 'Speaker name', 'text'], ['pages', 'Pages (separate pages with a blank line)', 'pages']] }

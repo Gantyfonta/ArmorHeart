@@ -34,7 +34,7 @@
     freshSave() {
       const p = this.data.player;
       return { tools: (p.tools || []).slice(), weapons: this.data.weapons[p.weapon] ? [p.weapon] : [], weapon: 0,
-        coins: p.coins || 0, hearts: p.hearts, items: {}, answered: {}, kills: {}, playTime: 0, gadget: 0, damage: 0, speedUp: 0, jumpUp: 0, taken: {}, broken: {}, bosses: {}, bench: null, shade: null };
+        coins: p.coins || 0, hearts: p.hearts, items: {}, answered: {}, keys: {}, kills: {}, playTime: 0, gadget: 0, damage: 0, speedUp: 0, jumpUp: 0, taken: {}, broken: {}, bosses: {}, bench: null, shade: null };
     }
     readSave() {
       if (this.opt.playtest) return null;
@@ -195,6 +195,23 @@
     }
     get gadget() { const g = this.gadgets(); return g.length ? g[this.save.gadget % g.length] : null; }
     count(id) { return this.save.items[id] || 0; }
+    /* Keys are counted: each locked door uses one up. */
+    isKey(id) { const t = this.data.tools[id]; return !!t && (t.ability === 'key' || t.ability2 === 'key'); }
+    keyCount(id) {
+      if (!this.save.tools.includes(id)) return 0;
+      return this.save.keys[id] === undefined ? 1 : this.save.keys[id];
+    }
+    useKey(id) {
+      const left = this.keyCount(id) - 1;
+      this.save.keys[id] = Math.max(0, left);
+      if (left <= 0) this.save.tools = this.save.tools.filter((t) => t !== id);
+    }
+    /* Hand over what a gate or character asked for. Items and keys are spent; other tools are kept. */
+    spend(need) {
+      const [kind, id, n] = String(need || '').split(':');
+      if (kind === 'item') this.save.items[id] = Math.max(0, this.count(id) - (Number(n) || 1));
+      else if (kind === 'tool' && this.isKey(id)) this.useKey(id);
+    }
     meets(need) {
       const [kind, id, n] = String(need).split(':');
       return kind === 'tool' ? this.save.tools.includes(id) : this.count(id) >= (Number(n) || 1);
@@ -225,9 +242,13 @@
       }
       else if (kind === 'heart') { this.save.hearts++; this.player.hp = this.maxHp; EF.sfx('get'); say('Heart vessel', 'Your health grows by one.'); }
       else if (kind === 'tool' && this.data.tools[id]) {
+        const had = this.keyCount(id);
+        if (this.isKey(id)) this.save.keys[id] = had + 1;
         if (!this.save.tools.includes(id)) this.save.tools.push(id);
         this.player.hp = Math.min(this.maxHp, this.player.hp + (Number(this.data.tools[id].extraHearts) || 0));
-        EF.sfx('get'); say(this.data.tools[id].name, this.data.tools[id].description);
+        EF.sfx('get');
+        if (had && this.isKey(id)) this.toast(this.data.tools[id].name + ' x' + (had + 1));
+        else say(this.data.tools[id].name, this.data.tools[id].description);
       } else if (kind === 'weapon' && this.data.weapons[id]) {
         if (!this.save.weapons.includes(id)) this.save.weapons.push(id);
         this.save.weapon = this.save.weapons.indexOf(id);
@@ -564,8 +585,7 @@
             if (this.save.coins < cost) return reply('You need ' + cost + ' coins for that.');
             if (npc.yesNeeds && !this.meets(npc.yesNeeds)) return reply(this.needText(npc.yesNeeds) + '.');
             this.save.coins -= cost;
-            const [kind, item, n] = String(npc.yesNeeds || '').split(':');
-            if (kind === 'item') this.save.items[item] -= Number(n) || 1; // handed over
+            this.spend(npc.yesNeeds); // handed over
             this.save.answered[id] = true;
             reply(npc.yesReply, () => { if (npc.yesGive) this.give(npc.yesGive); if (this.state === 'play') openShop(); });
           } };
@@ -881,9 +901,15 @@
           for (let tx = Math.floor(r.x / T); tx <= Math.floor((r.x + r.w) / T); tx++) {
             const t = ty >= 0 && this.tiles[ty] && this.tileByChar[this.tiles[ty][tx]];
             if (!t || !(t.locked || t.needs)) continue;
-            if ((t.locked && !this.has('key')) || (t.needs && !this.meets(t.needs))) {
+            const key = t.locked ? this.save.tools.find((id) => this.isKey(id)) : null;
+            if ((t.locked && !key) || (t.needs && !this.meets(t.needs))) {
               if (!(this.toastT > 0)) this.toast(t.needs ? this.needText(t.needs) : 'Locked');
               continue;
+            }
+            if (!t.keeps) { // one door, one payment
+              if (t.needs) this.spend(t.needs);
+              // a key named by "needs" already paid for this door
+              if (key && !(t.needs && t.needs === 'tool:' + key)) this.useKey(key);
             }
             this.openGate(tx, ty);
           }
@@ -948,7 +974,7 @@
     soldOut(item, i) {
       const [kind, id] = item.give.split(':');
       if (kind === 'weapon') return this.save.weapons.includes(id);
-      if (kind === 'tool') return this.save.tools.includes(id);
+      if (kind === 'tool') return !this.isKey(id) && this.save.tools.includes(id);
       return !!this.save.taken[this.shopKey(item, i)];
     }
     itemName(spec) {
@@ -1178,6 +1204,11 @@
         if (!it.hud || !this.count(id)) continue;
         EF.drawSprite(g, this.data, it.sprite, 12, row + 8);
         EF.text(g, this.count(id), 22, row, '#f3d5a8'); row += 15;
+      }
+      for (const id of this.save.tools) {
+        if (!this.isKey(id)) continue;
+        EF.drawSprite(g, this.data, this.data.tools[id].sprite, 12, row + 8);
+        EF.text(g, this.keyCount(id), 22, row, '#f3d5a8'); row += 15;
       }
       const gad = this.gadget;
       if (gad) { this.box(W - 50, 4, 22, 22); EF.drawSprite(g, this.data, gad.tool.sprite, W - 39, 23); EF.text(g, 'G', W - 41, 28, '#a39fbc'); }

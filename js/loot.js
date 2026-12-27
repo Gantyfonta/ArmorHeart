@@ -12,7 +12,7 @@
       const [kind, id] = String(e.give).split(':');
       if (!(Number(e.weight) > 0)) return false;
       if (kind === 'nothing' || kind === 'coins' || kind === 'heart') return true;
-      if (kind === 'tool') return !!this.data.tools[id] && !this.save.tools.includes(id);
+      if (kind === 'tool') return !!this.data.tools[id] && (this.isKey(id) || !this.save.tools.includes(id));
       if (kind === 'weapon') return !!this.data.weapons[id] && !this.save.weapons.includes(id);
       return !!this.data.items[id] && this.data.items[id].effect !== 'lootbox';
     });
