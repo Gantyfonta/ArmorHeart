@@ -46,6 +46,32 @@
     });
   }
 
+  function moveFrame(from, to) {
+    const s = sprite();
+    if (to < 0 || to >= s.frames.length || from === to) return;
+    ed.edit(() => { s.frames.splice(to, 0, s.frames.splice(from, 1)[0]); ui.frame = to; });
+  }
+  /* click selects; dragging onto another frame moves it there (mouse or touch) */
+  function dragFrame(button, from) {
+    const targetAt = (ev) => { const el = document.elementFromPoint(ev.clientX, ev.clientY); return el && el.closest('.frames [data-frame]'); };
+    const clear = () => document.querySelectorAll('.frames .drop').forEach((el) => el.classList.remove('drop'));
+    button.addEventListener('pointerdown', (ev) => { button.setPointerCapture(ev.pointerId); button.classList.add('dragging'); });
+    button.addEventListener('pointermove', (ev) => {
+      if (!button.hasPointerCapture(ev.pointerId)) return;
+      clear();
+      const t = targetAt(ev);
+      if (t && t !== button) t.classList.add('drop');
+    });
+    button.addEventListener('pointerup', (ev) => {
+      const t = targetAt(ev);
+      clear(); button.classList.remove('dragging');
+      if (t && +t.dataset.frame !== from) moveFrame(from, +t.dataset.frame);
+      else { ui.frame = from; ed.render(); }
+    });
+    button.addEventListener('pointercancel', () => { clear(); button.classList.remove('dragging'); });
+    button.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ui.frame = from; ed.render(); } });
+  }
+
   ed.openSprite = (id) => { ui.id = id; ui.frame = 0; ed.tab = 'Sprites'; ed.render(); };
 
   ed.tabs.push({ name: 'Sprites', render(main) {
@@ -108,19 +134,24 @@
     const frames = h('div', { class: 'frames' }, s.frames.map((_, i) => {
       const c = h('canvas', { width: s.w, height: s.h, style: 'width:32px;height:32px;object-fit:contain' });
       c.getContext('2d').drawImage(EF.frameCanvas(d, ui.id, i), 0, 0);
-      return h('button', { type: 'button', class: i === ui.frame ? 'on' : '', onclick: () => { ui.frame = i; ed.render(); } }, c);
+      const b = h('button', { type: 'button', class: i === ui.frame ? 'on' : '', title: 'Frame ' + (i + 1) + ': drag to reorder' }, c);
+      b.dataset.frame = i;
+      dragFrame(b, i);
+      return b;
     }));
     const stage = h('section', { class: 'stage' },
       h('div', { class: 'row' },
         [['pencil', 'Pencil'], ['erase', 'Eraser'], ['fill', 'Fill'], ['pick', 'Pick']].map(([id, l]) => ed.button(l, () => { ui.tool = id; ed.render(); }, ui.tool === id)),
         ed.button('Mirror draw', () => { ui.mirror = !ui.mirror; ed.render(); }, ui.mirror),
-        ed.button('Flip', () => transform((rows) => rows.map((r) => r.split('').reverse().join('')))),
+        ed.button('Flip \u2194', () => transform((rows) => rows.map((r) => r.split('').reverse().join(''))), false, 'Flip horizontally'),
+        ed.button('Flip \u2195', () => transform((rows) => rows.slice().reverse()), false, 'Flip vertically'),
         ed.button('\u2190', () => shift(-1, 0)), ed.button('\u2192', () => shift(1, 0)), ed.button('\u2191', () => shift(0, -1)), ed.button('\u2193', () => shift(0, 1)),
         ed.button('Clear', () => transform(() => blank(s.w, s.h)))),
       pix, frames,
       h('div', { class: 'row' },
         ed.button('+ Frame', () => ed.edit(() => { s.frames.splice(ui.frame + 1, 0, blank(s.w, s.h)); ui.frame++; })),
         ed.button('Duplicate frame', () => ed.edit(() => { s.frames.splice(ui.frame + 1, 0, s.frames[ui.frame].slice()); ui.frame++; })),
+        ed.button('\u25C0 Move', () => moveFrame(ui.frame, ui.frame - 1)), ed.button('Move \u25B6', () => moveFrame(ui.frame, ui.frame + 1)),
         ed.button('Delete frame', () => { if (s.frames.length > 1) ed.edit(() => { s.frames.splice(ui.frame, 1); ui.frame = 0; }); })));
 
     const preview = h('canvas', { width: s.w, height: s.h, class: 'checker', style: 'width:' + s.w * 4 + 'px;max-width:100%' });

@@ -55,6 +55,11 @@ Keep the arrival spawn a tile or two clear of the return exit.
 - **Coin farming:** repeat kills of the same enemy pay less, then recover over time. Tune it on the Game tab.
 - **Loot boxes:** an item with the "Loot box" effect. Set prizes and weights on the Items tab, then sell it from an NPC.
 
+## Bosses, roaming and layers
+- **Bosses:** on the Enemies tab, set behaviour to `boss`, then build its attack list (20 to choose from). Each attack has its own settings and can be limited to a phase. Add new ones with `EF.bossAttack` (see `js/bosses.js`).
+- **Roaming NPCs:** tick "Wanders around" on the NPCs tab.
+- **Foreground:** a third layer on the Levels tab, drawn over characters. It never blocks movement.
+
 ## Audio
 Put files in `audio/music` and `audio/sfx`; each folder has a short note on naming.
 

@@ -2,7 +2,7 @@
 (function (EF) {
   'use strict';
   const ed = EF.editor, h = ed.h, T = EF.TILE;
-  const ui = { tool: 'brush', layer: 'tiles', tile: '#', entity: 'enemy', refs: {}, sel: -1, zoom: 2, grid: true };
+  const ui = { front: true, tool: 'brush', layer: 'tiles', tile: '#', entity: 'enemy', refs: {}, sel: -1, zoom: 2, grid: true };
   const TOOLS = [['brush', 'Brush', 'KeyB'], ['rect', 'Rect', 'KeyR'], ['fill', 'Fill', 'KeyG'], ['erase', 'Erase', 'KeyE'], ['pick', 'Pick', 'KeyI'], ['entity', 'Objects', 'KeyV']];
   const TYPES = ['enemy', 'npc', 'sign', 'pickup', 'bench', 'exit', 'spawn'];
   let hover = null;
@@ -44,14 +44,16 @@
     g.fillStyle = th.sky; g.fillRect(0, 0, L.width * T, L.height * T);
     const byChar = {};
     for (const t of ed.data.tiles) byChar[t.char] = t;
-    for (const layer of ['back', 'tiles']) {
-      g.globalAlpha = ui.layer === 'back' && layer === 'tiles' ? 0.35 : 1;
+    const paintLayer = (layer, alpha) => {
+      g.globalAlpha = alpha;
       for (let y = 0; y < L.height; y++) for (let x = 0; x < L.width; x++) {
-        const t = byChar[L[layer][y][x]];
+        const t = byChar[(L[layer][y] || '')[x]];
         if (t) g.drawImage(EF.frameCanvas(ed.data, t.sprite, 0), x * T, y * T);
       }
-    }
-    g.globalAlpha = 1;
+      g.globalAlpha = 1;
+    };
+    paintLayer('back', 1);
+    paintLayer('tiles', ui.layer === 'back' ? 0.35 : 1);
     L.entities.forEach((e, i) => {
       const x = e.x * T, y = e.y * T;
       if (e.type === 'exit') {
@@ -66,6 +68,7 @@
         g.strokeRect(x + 0.5, y + 0.5, T - 1, (e.type === 'exit' ? (e.h || 2) : 1) * T - 1);
       }
     });
+    if (ui.front) paintLayer('front', ui.layer === 'front' ? 1 : 0.6); // drawn over everything, like in the game
     if (ui.grid) {
       g.fillStyle = 'rgba(255,255,255,.09)';
       for (let x = 1; x < L.width; x++) g.fillRect(x * T, 0, 1 / z, L.height * T);
@@ -134,7 +137,7 @@
       }
       ed.checkpoint();
       const ch = erase ? '.' : ui.tile;
-      if (erase) { const i = entityAt(c.x, c.y); if (i >= 0) { level().entities.splice(i, 1); ui.sel = -1; } }
+      if (erase && ui.layer === 'tiles') { const i = entityAt(c.x, c.y); if (i >= 0) { level().entities.splice(i, 1); ui.sel = -1; } }
       if (ui.tool === 'fill' && !erase) { flood(c.x, c.y, ch); ed.changed(); draw(canvas); return; }
       drag = { kind: ui.tool === 'rect' && !erase ? 'rect' : 'paint', ch, last: c, from: c };
       if (drag.kind === 'paint') { setCell(c.x, c.y, ch); ed.changed(); }
@@ -174,7 +177,7 @@
     w = Math.max(20, Math.min(300, Math.round(w) || L.width));
     hgt = Math.max(12, Math.min(150, Math.round(hgt) || L.height));
     ed.edit(() => {
-      for (const layer of ['tiles', 'back']) L[layer] = Array.from({ length: hgt }, (_, y) => ((L[layer][y] || '') + '.'.repeat(w)).slice(0, w));
+      for (const layer of ['tiles', 'back', 'front']) L[layer] = Array.from({ length: hgt }, (_, y) => ((L[layer][y] || '') + '.'.repeat(w)).slice(0, w));
       L.width = w; L.height = hgt;
       L.entities = L.entities.filter((e) => e.x < w && e.y < hgt);
       ui.sel = -1;
@@ -200,7 +203,7 @@
         const w = 40, hgt = 12, solid = (ed.data.tiles.find((t) => t.solid) || {}).char || '.';
         const tiles = Array.from({ length: hgt }, (_, y) => (y === 0 || y >= hgt - 2 ? solid.repeat(w) : solid + '.'.repeat(w - 2) + solid));
         ed.data.levels[id] = { name: id.replace(/_/g, ' '), theme: 'cavern', dark: false, width: w, height: hgt, tiles,
-          back: Array(hgt).fill('.'.repeat(w)), entities: [{ type: 'spawn', x: 3, y: hgt - 3, name: 'west' }] };
+          back: Array(hgt).fill('.'.repeat(w)), front: Array(hgt).fill('.'.repeat(w)), entities: [{ type: 'spawn', x: 3, y: hgt - 3, name: 'west' }] };
       }
       ed.levelId = id; ui.sel = -1;
     });
@@ -261,12 +264,12 @@
       h('div', { class: 'row' }, TOOLS.map(([id, label, key]) => ed.button(label, () => pick('tool', id), ui.tool === id, key.slice(3)))),
       ui.tool === 'entity'
         ? [h('h3', {}, 'Place object'), h('div', { class: 'row' }, TYPES.map((t) => ed.button(t, () => pick('entity', t), ui.entity === t)))]
-        : [h('h3', {}, 'Layer'), h('div', { class: 'row' }, ed.button('Main', () => pick('layer', 'tiles'), ui.layer === 'tiles'), ed.button('Background', () => pick('layer', 'back'), ui.layer === 'back')),
+        : [h('h3', {}, 'Layer'), h('div', { class: 'row' }, ed.button('Main', () => pick('layer', 'tiles'), ui.layer === 'tiles'), ed.button('Background', () => pick('layer', 'back'), ui.layer === 'back'), ed.button('Foreground', () => { ui.front = true; pick('layer', 'front'); }, ui.layer === 'front')),
           h('h3', {}, 'Tiles'),
           tilePalette(),
           h('p', { class: 'hint' }, (ed.data.tiles.find((t) => t.char === ui.tile) || {}).name || '')],
       h('h3', {}, 'View'),
-      h('div', { class: 'row' }, [1, 2, 3].map((z) => ed.button(z + 'x', () => pick('zoom', z), ui.zoom === z)), ed.button('Grid', () => pick('grid', !ui.grid), ui.grid)),
+      h('div', { class: 'row' }, [1, 2, 3].map((z) => ed.button(z + 'x', () => pick('zoom', z), ui.zoom === z)), ed.button('Grid', () => pick('grid', !ui.grid), ui.grid), ed.button('Show foreground', () => pick('front', !ui.front), ui.front)),
       h('p', { class: 'hint' }, 'Cursor: ', h('span', { id: 'pos' }, '-'), h('br'), 'T: playtest from cursor. Right-click erases.'));
 
     const set = (k, v) => ed.edit(() => { L[k] = v; });

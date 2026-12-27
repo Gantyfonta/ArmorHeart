@@ -34,6 +34,8 @@
     data.audio = data.audio || { music: [], sfx: [] };
     data.sounds = data.sounds || {};
     const m = data.meta;
+    for (const L of Object.values(data.levels)) if (!L.front) L.front = Array(L.height).fill('.'.repeat(L.width));
+    for (const e of Object.values(data.enemies)) if (e.behavior === 'boss' && !e.attacks) e.attacks = [{ type: 'leap' }, { type: 'charge' }, { type: 'spread' }];
     if (m.farmPercent === undefined) Object.assign(m, { farmPercent: 50, farmMinutes: 4, farmFloor: 0 });
     for (const pack of [window.EF_PACK, window.EF_PACK3]) if (pack && !data.packs.includes(pack.id)) EF.addPack(data, pack);
     return data;

@@ -80,7 +80,7 @@
       this.tiles = level.tiles.map((r) => r.split(''));
       const broken = this.save.broken[id] || [];
       for (const k of broken) { const [x, y] = k.split(',').map(Number); if (this.tiles[y]) this.tiles[y][x] = '.'; }
-      this.bombs = []; this.crumbling = {};
+      this.bombs = []; this.crumbling = {}; this.zones = [];
       this.enemies = []; this.shots = []; this.pickups = []; this.props = []; this.exits = []; this.particles = [];
       let spawn = null, anySpawn = null;
       level.entities.forEach((e, i) => {
@@ -89,7 +89,12 @@
         else if (e.type === 'enemy') this.addEnemy(e.ref, x, y, key, e);
         else if (e.type === 'pickup') { if (!this.save.taken[key]) this.pickups.push({ x: x - 7, y: y - 15, w: 14, h: 14, give: e.give, key, fixed: true }); }
         else if (e.type === 'exit') this.exits.push({ x: e.x * T + 4, y: e.y * T, w: 8, h: (e.h || 2) * T, to: e.to, spawn: e.spawn, armed: false });
-        else this.props.push({ type: e.type, ref: e.ref, x: x - 8, y: y - 16, w: 16, h: 16, cx: x, by: y });
+        else {
+          const prop = { type: e.type, ref: e.ref, x: x - 8, y: y - 16, w: 16, h: 16, cx: x, by: y };
+          const npc = e.type === 'npc' && this.data.npcs[e.ref];
+          if (npc && npc.roam) prop.walk = { npc, home: x, dir: Math.random() < 0.5 ? -1 : 1, wait: 1, x: x - 5, y: y - 15, w: 10, h: 15, vx: 0, vy: 0, ground: false };
+          this.props.push(prop);
+        }
       });
       const s = this.save.shade;
       if (s && s.level === id) this.enemies.push({ shade: true, def: { sprite: 'shade', damage: 0, behavior: 'shade', coins: 0 }, x: s.x, y: s.y, w: 12, h: 14, vx: 0, vy: 0, hp: 5, face: 1, t: 0, flash: 0 });
@@ -292,11 +297,13 @@
       this.save.playTime += dt;
       this.updatePlayer(dt);
       if (this.state !== 'play') return;
+      this.updateRoamers(dt);
       this.updateEnemies(dt);
       // with several bosses in a room, the health bar follows the closest
       const bosses = this.enemies.filter((e) => e.def.behavior === 'boss');
       if (bosses.length > 1) this.boss = bosses.reduce((a, b) => (Math.abs(b.x - this.player.x) < Math.abs(a.x - this.player.x) ? b : a));
       this.updateShots(dt);
+      if (EF.updateZones) EF.updateZones(this, dt);
       this.updateBombs(dt);
       this.updateCrumbling(dt);
       this.updatePickups(dt);
@@ -632,6 +639,7 @@
       if (s.t > 0.13) p.swing = null;
     }
     hurtEnemy(e, dmg, kx, ky) {
+      if (e.shielded) { e.flash = 0; this.spark(e.x + e.w / 2, e.y + e.h / 2, '#a8ecf2', 6, 90); EF.sfx('talk'); return; }
       e.hp -= dmg; e.flash = 0.12;
       const weight = e.def.weight === undefined ? 1 : e.def.weight;
       e.vx += kx * weight; e.vy += Math.min(ky, 0) * weight - (weight ? 30 : 0);
@@ -662,17 +670,18 @@
         this.save.coins += this.save.shade ? this.save.shade.coins : 0;
         this.save.shade = null; this.toast('Coins reclaimed'); EF.sfx('get'); return;
       }
-      const share = e.def.behavior === 'boss' ? 1 : this.rewardShare(e.key);
+      const share = e.def.behavior === 'boss' ? 1 : e.summonedBy ? 0 : this.rewardShare(e.key); // minions pay nothing
       const coins = Math.floor((Number(e.def.coins) || 0) * share + Math.random() * 0.999);
       for (let i = 0; i < Math.min(30, coins); i++) {
         const value = i === 29 ? coins - 29 : 1;
         this.pickups.push({ x: cx - 3, y: cy - 3, w: 6, h: 6, vx: (Math.random() - 0.5) * 120, vy: -80 - Math.random() * 120, give: 'coins:' + value, wait: 0.35 });
       }
-      if (e.def.drop && Math.random() * 100 < (Number(e.def.dropChance) || 100) * share) {
+      if (share && e.def.drop && Math.random() * 100 < (Number(e.def.dropChance) || 100) * share) {
         this.pickups.push({ x: cx - 3, y: cy - 3, w: 6, h: 6, vx: 0, vy: -150, give: e.def.drop, wait: 0.35 });
       }
       if (e.def.behavior === 'boss') {
-        this.save.bosses[e.key] = true; this.boss = null; this.shake = 10; this.shots = [];
+        this.save.bosses[e.key] = true; this.boss = null; this.shake = 10; this.shots = []; this.zones = [];
+        for (const o of this.enemies) if (o.summonedBy === e) o.dead = true;
         const raw = [e.defeatText, e.def.defeatText, this.data.meta.winText, 'Victory.'].find((v) => v && v.length);
         const pages = (Array.isArray(raw) ? raw : String(raw).split(/\n\s*\n/)).map((t) => t.trim()).filter(Boolean);
         this.boss = this.enemies.find((o) => !o.dead && o.def.behavior === 'boss') || null;
@@ -703,6 +712,31 @@
       this.state = 'play';
     }
 
+    /* NPCs that wander near where they were placed, and stop for the player. */
+    updateRoamers(dt) {
+      const p = this.player;
+      for (const o of this.props) {
+        const w = o.walk;
+        if (!w) continue;
+        const near = Math.abs(p.x + p.w / 2 - o.cx) < 22 && Math.abs(p.y + p.h - o.by) < 20;
+        const range = Math.max(1, Number(w.npc.roamRange) || 3) * T;
+        w.wait -= dt; w.vx = 0;
+        if (!near && w.wait <= 0 && w.ground) {
+          const ahead = w.dir > 0 ? w.x + w.w + 2 : w.x - 2;
+          const floor = this.tileAt(Math.floor(ahead / T), Math.floor((w.y + w.h + 2) / T));
+          const blocked = !floor || floor.hazard || !(floor.solid || floor.oneway) || this.boxHitsSolid(w.x + w.dir * 2, w.y, w.w, w.h - 1);
+          const away = (w.x + w.w / 2 - w.home) * w.dir >= range;
+          if (blocked || away) { w.dir = -w.dir; w.wait = 0.6 + Math.random() * 1.8; }
+          else if (Math.random() < dt * 0.15) w.wait = 0.8 + Math.random() * 2;
+          else w.vx = w.dir * (Number(w.npc.roamSpeed) || 22);
+        }
+        w.moving = !!w.vx; w.near = near;
+        w.vy = Math.min(w.vy + this.data.player.gravity * dt, 330);
+        this.move(w, dt);
+        o.cx = w.x + w.w / 2; o.by = w.y + w.h; o.x = o.cx - 8; o.y = o.by - 16;
+      }
+    }
+
     /* ---------- enemies ---------- */
     updateEnemies(dt) {
       const p = this.player, grav = this.data.player.gravity;
@@ -714,7 +748,7 @@
         const sees = dist < (d.sight || 100);
         e.t += dt; e.flash = Math.max(0, e.flash - dt); e.stun = Math.max(0, (e.stun || 0) - dt);
         if (d.behavior === 'shade') { e.y += Math.sin(e.t * 3) * 0.15; continue; }
-        if (e.stun > 0) {
+        if (e.stun > 0 && d.behavior !== 'boss') {
           if (d.behavior !== 'flyer') e.vy += grav * dt;
           this.move(e, dt);
         } else if (d.behavior === 'flyer') {
@@ -732,7 +766,7 @@
             if (e.t > d.fireDelay) { e.t = 0; e.face = sees ? toward : -e.face; e.vx = e.face * d.speed; e.vy = -d.jump; }
           }
           const vx = e.vx; const r = this.move(e, dt); if (r.x && !e.ground) e.vx = -vx * 0.5;
-        } else if (d.behavior === 'boss') this.updateBoss(e, dt, toward, dist);
+        } else if (d.behavior === 'boss') { if (EF.updateBoss) EF.updateBoss(this, e, dt); }
         else { // walker and charger
           e.vy += grav * dt;
           let speed = d.speed;
@@ -765,39 +799,6 @@
       }
       this.enemies = this.enemies.filter((e) => !e.dead);
     }
-    updateBoss(e, dt, toward, dist) {
-      const d = e.def, rage = e.hp < d.hp / 2 ? 1.4 : 1;
-      e.vy += this.data.player.gravity * dt;
-      if (e.mode === 'idle') {
-        e.vx = e.ground ? toward * d.speed * rage : e.vx; e.face = toward;
-        if (e.t > d.fireDelay / rage && e.ground) {
-          const moves = ['leap', 'charge', 'spit'];
-          e.mode = moves[Math.floor(Math.random() * moves.length)]; e.t = 0; e.vx = 0; e.fired = false;
-        }
-      } else if (e.mode === 'leap') {
-        if (e.t < 0.4) e.vx = 0;
-        else if (!e.fired) { e.fired = true; e.vy = -d.jump; e.vx = toward * clamp(dist, 40, 150) * rage; }
-        else if (e.ground && e.t > 0.55) {
-          e.mode = 'idle'; e.t = 0; e.vx = 0; this.shake = 8; EF.sfx('break');
-          for (const s of [-1, 1]) this.shots.push({ x: e.x + e.w / 2, y: e.y + e.h - 8, w: 8, h: 8, vx: s * d.shotSpeed, vy: 0, damage: d.damage, life: 2, sprite: 'seed' });
-        }
-      } else if (e.mode === 'charge') {
-        if (e.t < 0.6) { e.vx = 0; e.face = toward; }
-        else e.vx = e.face * d.speed * 3.5 * rage;
-        if (e.t > 1.7) { e.mode = 'idle'; e.t = 0; }
-      } else if (e.mode === 'spit') {
-        e.vx = 0;
-        if (e.t > 0.45 && !e.fired) {
-          e.fired = true; EF.sfx('shoot');
-          for (let i = -1; i <= 1; i++) {
-            const a = (toward > 0 ? 0 : Math.PI) + i * 0.35 * toward - 0.15 * toward;
-            this.shots.push({ x: e.x + e.w / 2, y: e.y + 14, w: 8, h: 8, vx: Math.cos(a) * d.shotSpeed, vy: Math.sin(a) * d.shotSpeed, damage: d.damage, life: 3, sprite: 'seed' });
-          }
-        }
-        if (e.t > 0.9) { e.mode = 'idle'; e.t = 0; }
-      } else e.mode = 'idle';
-      this.move(e, dt);
-    }
     shoot(x, y, tx, ty, d) {
       const a = Math.atan2(ty - y, tx - x);
       this.shots.push({ x: x - 3, y: y - 3, w: 6, h: 6, vx: Math.cos(a) * d.shotSpeed, vy: Math.sin(a) * d.shotSpeed, damage: d.damage, life: 3, sprite: 'seed' });
@@ -805,6 +806,12 @@
     }
     updateShots(dt) {
       for (const s of this.shots) {
+        if (s.delay > 0) { s.delay -= dt; continue; }
+        if (s.g) s.vy += s.g * dt;
+        if (s.homing && !s.friendly) {
+          const a = Math.atan2(this.player.y + 7 - s.y - 4, this.player.x + 4 - s.x - 4);
+          s.vx = approach(s.vx, Math.cos(a) * s.homing, 140 * dt); s.vy = approach(s.vy, Math.sin(a) * s.homing, 140 * dt);
+        }
         s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt;
         if (this.boxHitsSolid(s.x + 1, s.y + 1, s.w - 2, s.h - 2)) {
           s.life = 0;
@@ -816,6 +823,13 @@
             EF.sfx('break');
           }
           this.spark(s.x + 3, s.y + 3, '#f2a14a', 5, 60);
+        }
+        if (s.blast && !s.friendly && (s.life <= 0 || overlap(s, this.player))) {
+          s.life = 0;
+          const bx = s.x + 4, by = s.y + 4, r = s.blast;
+          this.spark(bx, by, '#f2a14a', 22, 140); this.shake = 5; EF.sfx('break');
+          this.zones.push({ x: bx - r, y: by - r, w: r * 2, h: r * 2, warn: 0, active: 0.08, damage: s.damage, color: '#f2a14a' });
+          continue;
         }
         if (s.life <= 0) continue;
         if (s.friendly) {
@@ -1009,11 +1023,11 @@
       for (const o of this.props) {
         let sprite = o.type;
         if (o.type === 'npc') sprite = (data.npcs[o.ref] || {}).sprite;
-        EF.drawSprite(g, data, sprite, o.cx - cx, o.by - cy, { frame: this.time * (o.type === 'bench' ? 6 : 1.5), flip: o.type === 'npc' && p.x < o.cx });
-        if (this.state === 'play' && p.ground && overlap(p, o)) {
-          const label = o.type === 'bench' ? 'UP: REST' : o.type === 'sign' ? 'UP: READ' : 'UP: TALK';
-          this.plate(label, o.cx - cx, o.by - cy - 30);
-        }
+        const w = o.walk;
+        const walking = w && w.moving;
+        const hop = walking ? Math.floor(this.time * 8) % 2 : 0;
+        const flip = o.type === 'npc' && (w && !w.near ? w.dir < 0 : p.x < o.cx);
+        EF.drawSprite(g, data, sprite, o.cx - cx, o.by - cy - hop, { frame: this.time * (o.type === 'bench' ? 6 : walking ? 8 : 1.5), flip });
       }
       for (const it of this.pickups) {
         const [kind, id] = it.give.split(':');
@@ -1029,11 +1043,12 @@
         const d = e.def;
         let frame = e.t * 6;
         if (d.behavior === 'turret') frame = e.t > d.fireDelay - 0.35 ? 1 : 0;
-        if (d.behavior === 'boss') frame = e.mode === 'spit' || (e.mode !== 'idle' && e.t < 0.6) ? 2 : Math.floor(e.t * 4) % 2;
+        if (d.behavior === 'boss') frame = e.casting ? 2 : Math.floor(this.time * 4) % 2;
         if (d.behavior === 'hopper') frame = e.ground ? (e.t > d.fireDelay - 0.3 ? 1 : 0) : 0;
         const wind = e.mode === 'wind' ? Math.sin(this.time * 60) : 0;
         const bottom = e.y + e.h + (d.behavior === 'flyer' ? 2 : 0);
-        EF.drawSprite(g, data, d.sprite, e.x + e.w / 2 - cx + wind, bottom - cy, { frame, flip: e.face < 0, tint: e.flash > 0 ? '#fff' : null });
+        EF.drawSprite(g, data, d.sprite, e.x + e.w / 2 - cx + wind, bottom - cy, { frame, flip: e.face < 0, tint: e.flash > 0 || (e.casting && Math.floor(this.time * 14) % 2) ? '#fff' : null });
+        if (e.shielded) { g.strokeStyle = '#a8ecf2'; g.lineWidth = 1; g.strokeRect(Math.round(e.x - cx) - 2.5, Math.round(e.y - cy) - 2.5, e.w + 5, e.h + 5); }
       }
 
       for (const b of this.bombs) EF.drawSprite(g, data, 'bomb', b.x + 4 - cx, b.y + 9 - cy, { frame: b.fuse < 0.5 ? this.time * 16 : this.time * 4 });
@@ -1061,10 +1076,16 @@
         if (p.shield) EF.drawSprite(g, data, this.gadget.tool.sprite, p.x + p.w / 2 + p.face * 8 - cx, p.y + p.h + 1 - cy, { flip: p.face < 0 });
         if (p.pound) { g.fillStyle = '#fff'; for (const o of [-3, 2, 9]) g.fillRect(Math.round(p.x + o - cx), Math.round(p.y - 8 - cy), 1, 7); }
       }
+      if (EF.drawZones) EF.drawZones(this, cx, cy);
       for (const s of this.shots) EF.drawSprite(g, data, s.sprite, s.x + s.w / 2 - cx, s.y + s.h / 2 + 4 - cy, { frame: this.time * 12, flip: s.vx < 0 });
       if (this.state !== 'loot') for (const q of this.particles) { g.fillStyle = q.color; g.fillRect(Math.round(q.x - cx), Math.round(q.y - cy), q.size, q.size); }
 
+      if (this.level.front) this.drawTiles(this.level.front, cx, cy);
       if (this.level.dark) this.drawDarkness(cx, cy);
+      if (this.state === 'play' && p.ground) {
+        const o = this.props.find((q) => overlap(p, q));
+        if (o) this.plate(o.type === 'bench' ? 'UP: REST' : o.type === 'sign' ? 'UP: READ' : 'UP: TALK', o.cx - cx, o.by - cy - 30);
+      }
       this.drawHud();
       if (this.fade > 0) { g.fillStyle = 'rgba(0,0,0,' + Math.min(1, this.fade * 3) + ')'; g.fillRect(0, 0, W, H); }
       if (this.state === 'dialog') this.drawDialog();
@@ -1124,7 +1145,7 @@
             if (t && t.light) hole(tx * T + 8 - cx, ty * T + 8 - cy, t.light + Math.sin(this.time * 8 + tx) * 2);
           }
       };
-      scan(this.level.back); scan(this.tiles);
+      scan(this.level.back); scan(this.tiles); scan(this.level.front);
       for (const o of this.props) if (o.type === 'bench') hole(o.cx - cx, o.by - 8 - cy, 60);
       for (const it of this.pickups) if (it.fixed) hole(it.x + 7 - cx, it.y + 7 - cy, 22);
       for (const s of this.shots) hole(s.x + 3 - cx, s.y + 3 - cy, 20);

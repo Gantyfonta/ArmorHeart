@@ -48,6 +48,12 @@ h3:first-child { margin-top: 0; }
 .tilepal canvas { width: 32px; height: 32px; }
 .thumb { width: 24px; height: 24px; object-fit: contain; flex: none; }
 .list.levels { max-height: 190px; overflow: auto; }
+.frames button { touch-action: none; cursor: grab; }
+.frames button.dragging { opacity: .5; cursor: grabbing; }
+.frames button.drop { border-color: #ffe07a; outline: 2px solid #ffe07a; }
+.card { border: 1px solid #4a4568; border-radius: 4px; padding: 6px; margin-bottom: 6px; }
+.mini { display: flex; flex-direction: column; font-size: 11px; color: #a39fbc; }
+.mini input { width: 82px; }
 .hint { font-size: 11px; color: #716b8f; }
 .checker { background: repeating-conic-gradient(#2a2740 0 25%, #221f36 0 50%) 0 0 / 16px 16px; }
 #map { display: block; cursor: crosshair; touch-action: none; }

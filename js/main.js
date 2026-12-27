@@ -3,6 +3,7 @@
   'use strict';
   const missing = [];
   if (!window.EF_PACK3) missing.push('data/pack3.js');
+  if (!EF.updateBoss) missing.push('js/bosses.js');
   if (!EF.Game.prototype.drawGear) missing.push('js/gear.js');
   if (!EF.Game.prototype.openLoot) missing.push('js/loot.js');
   let waiting = missing.length;
