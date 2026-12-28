@@ -2,9 +2,11 @@
 (function (EF) {
   'use strict';
   EF.TILE = 16;
-  EF.CHARS = '0123456789abcdefghijklmnopqrstuvwxyz';
+  // one character per palette colour; the extra letters leave room for custom colours
+  EF.CHARS = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ' +
+    Array.from({ length: 192 }, (_, i) => String.fromCharCode(0xc0 + i)).join('');
   EF.DRAFT_KEY = 'emberforge.draft';
-  EF.BEHAVIORS = ['walker', 'hopper', 'flyer', 'turret', 'charger', 'boss'];
+  EF.BEHAVIORS = ['custom', 'walker', 'hopper', 'flyer', 'turret', 'charger', 'boss'];
   EF.ABILITIES = ['dash', 'walljump', 'doublejump', 'light', 'key', 'none'];
   EF.THEMES = {
     cavern: { sky: '#141224', far: '#1f1c36', near: '#2a2645', mote: '#716b8f' },
@@ -37,7 +39,7 @@
     for (const L of Object.values(data.levels)) if (!L.front) L.front = Array(L.height).fill('.'.repeat(L.width));
     for (const e of Object.values(data.enemies)) if (e.behavior === 'boss' && !e.attacks) e.attacks = [{ type: 'leap' }, { type: 'charge' }, { type: 'spread' }];
     if (m.farmPercent === undefined) Object.assign(m, { farmPercent: 50, farmMinutes: 4, farmFloor: 0 });
-    for (const pack of [window.EF_PACK, window.EF_PACK3]) if (pack && !data.packs.includes(pack.id)) EF.addPack(data, pack);
+    for (const pack of [window.EF_PACK, window.EF_PACK3, window.EF_PACK4]) if (pack && !data.packs.includes(pack.id)) EF.addPack(data, pack);
     return data;
   };
   EF.addPack = function (data, pack) {
@@ -58,8 +60,8 @@
       t.sprite = renamed[t.sprite] || t.sprite;
       data.tiles.push(t);
     }
-    for (const coll of ['items', 'tools']) {
-      for (const [id, v] of Object.entries(pack[coll])) {
+    for (const coll of ['items', 'tools', 'enemies']) {
+      for (const [id, v] of Object.entries(pack[coll] || {})) {
         if (!data[coll][id]) data[coll][id] = Object.assign(EF.clone(v), { sprite: renamed[v.sprite] || v.sprite });
       }
     }

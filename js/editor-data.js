@@ -10,12 +10,14 @@
     Tiles: { coll: 'tiles', fields: [['name', 'Name', 'text'], ['group', 'Palette group', 'text'], ['sprite', 'Art', 'art'], ['solid', 'Solid', 'bool'], ['oneway', 'One-way platform', 'bool'],
       ['hazard', 'Hurts on touch', 'bool'], ['breakable', 'Breaks when struck', 'bool'], ['locked', 'Locked (opening uses up one key)', 'bool'], ['light', 'Light radius', 'num'], ['ice', 'Slippery', 'bool'], ['bounce', 'Bounce strength (0 = none)', 'num'], ['conveyor', 'Conveyor speed (negative = left)', 'num'],
       ['climb', 'Climbable', 'bool'], ['liquid', 'Swimmable', 'bool'], ['crumble', 'Crumbles underfoot', 'bool'], ['anchor', 'Grapple point', 'bool'], ['needs', 'Gate: opens only with', 'need'], ['keeps', 'Gate does NOT use up the key or items', 'bool']] },
-    Enemies: { coll: 'enemies', fresh: { name: 'New enemy', sprite: 'crawler', behavior: 'walker', hp: 10, damage: 1, speed: 30, coins: 3, w: 12, h: 12, sight: 110, jump: 230, fireDelay: 2, shotSpeed: 100, weight: 1, dropChance: 100, movement: 'walk', order: 'random', phaseAt: 50, rage: 1.4 },
-      fields: [['name', 'Name', 'text'], ['sprite', 'Sprite', 'sprite'], ['behavior', 'Behaviour', 'choice', EF.BEHAVIORS], ['hp', 'Health', 'num'], ['damage', 'Contact damage (hearts)', 'num'],
+    Enemies: { coll: 'enemies', fresh: { name: 'New enemy', sprite: 'crawler', behavior: 'custom', move: 'ground', gravity: true, pattern: 'patrol', attacks: [], hp: 10, damage: 1, speed: 30, coins: 3, w: 12, h: 12, sight: 110, jump: 230, fireDelay: 2, shotSpeed: 100, weight: 1, dropChance: 100, movement: 'walk', order: 'random', phaseAt: 50, rage: 1.4 },
+      fields: [['name', 'Name', 'text'], ['sprite', 'Sprite', 'art'], ['behavior', 'Behaviour', 'choice', EF.BEHAVIORS],
+        ['move', 'Kind', 'choice', [['ground', 'Ground'], ['fly', 'Flying'], ['still', 'Stationary']]], ['gravity', 'Affected by gravity', 'bool'],
+        ['pattern', 'Movement', 'choice', [['patrol', 'Patrol'], ['chase', 'Chase the player'], ['keep', 'Keep its distance'], ['flee', 'Run away'], ['wander', 'Wander'], ['none', 'Hold position']]], ['hp', 'Health', 'num'], ['damage', 'Contact damage (hearts)', 'num'],
         ['speed', 'Move speed', 'num'], ['coins', 'Coins dropped', 'num'], ['w', 'Hitbox width', 'num'], ['h', 'Hitbox height', 'num'], ['sight', 'Sight range (pixels)', 'num'],
         ['jump', 'Jump strength (hopper, boss)', 'num'], ['fireDelay', 'Seconds between actions', 'num'], ['shotSpeed', 'Projectile speed', 'num'], ['weight', 'Knockback taken (0 to 1)', 'num'], ['drop', 'Also drops', 'reward'], ['dropChance', 'Drop chance (%)', 'num'], ['reward', 'Boss reward', 'reward'], ['defeatText', 'Boss defeat message (blank line = new page; empty = default on Game tab)', 'pages'], ['music', 'Boss music', 'music'], ['movement', 'Boss: moves between attacks by', 'choice', [['walk', 'Walking'], ['float', 'Flying'], ['still', 'Standing still']]],
-        ['order', 'Boss: attack order', 'choice', [['random', 'Random (by weight)'], ['sequence', 'In list order']]], ['phaseAt', 'Boss: second phase below this % health', 'num'],
-        ['rage', 'Boss: speed-up in second phase (1 = none)', 'num'], ['attacks', 'Boss attacks', 'attacks'], ['sound', 'Death sound', 'sfx']] },
+        ['order', 'Attack order', 'choice', [['random', 'Random (by weight)'], ['sequence', 'In list order']]], ['phaseAt', 'Boss: second phase below this % health', 'num'],
+        ['rage', 'Boss: speed-up in second phase (1 = none)', 'num'], ['attacks', 'Attacks', 'attacks'], ['sound', 'Death sound', 'sfx']] },
     Weapons: { coll: 'weapons', fresh: { name: 'New weapon', sprite: 'sword', type: 'melee', damage: 5, reach: 22, size: 16, cooldown: 0.35, knockback: 120, cost: 0, speed: 200, color: '6' },
       fields: [['name', 'Name', 'text'], ['sprite', 'Icon sprite', 'sprite'], ['type', 'Type', 'choice', ['melee', 'projectile']], ['damage', 'Damage', 'num'], ['reach', 'Reach / range (pixels)', 'num'],
         ['size', 'Swing width', 'num'], ['cooldown', 'Cooldown (seconds)', 'num'], ['knockback', 'Knockback', 'num'], ['cost', 'Ember cost (projectile)', 'num'], ['speed', 'Projectile speed', 'num'], ['color', 'Swing colour', 'color'], ['hold', 'How it is held', 'choice', [['', 'Automatic'], ['swing', 'Swung (icon points up-right)'], ['upright', 'Small, upright']]], ['sound', 'Attack sound', 'sfx']] },
@@ -36,7 +38,10 @@
       fields: [['speaker', 'Speaker name', 'text'], ['pages', 'Pages (separate pages with a blank line)', 'pages']] }
   };
 
-  const BOSS_ONLY = ['reward', 'defeatText', 'music', 'movement', 'order', 'phaseAt', 'rage', 'attacks'];
+  const BOSS_ONLY = ['reward', 'defeatText', 'music', 'movement', 'phaseAt', 'rage'];
+  const CUSTOM_ONLY = ['move', 'gravity', 'pattern'];
+  const shows = (item, key) => (!BOSS_ONLY.includes(key) || item.behavior === 'boss') && (!CUSTOM_ONLY.includes(key) || item.behavior === 'custom') &&
+    (!['attacks', 'order'].includes(key) || item.behavior === 'boss' || item.behavior === 'custom');
 
   function attackList(obj, key) {
     const list = obj[key] || [];
@@ -47,7 +52,7 @@
       ed.select(options, value, (v) => change((n) => { n[i] = Object.assign({}, entry, { [name]: v }); })));
     const types = Object.entries(EF.bossAttacks).map(([id, d]) => [id, d.label]);
     return h('div', {},
-      list.length ? null : h('p', { class: 'hint' }, 'No attacks listed: the boss uses Leap, Charge and Spread shot.'),
+      list.length ? null : h('p', { class: 'hint' }, obj.behavior === 'boss' ? 'No attacks listed: the boss uses Leap, Charge and Spread shot.' : 'No attacks yet: it only hurts on touch.'),
       list.map((entry, i) => {
         const def = EF.bossAttacks[entry.type] || { uses: [] }, a = EF.attackSettings(entry);
         const swap = (j) => change((n) => { [n[i], n[j]] = [n[j], n[i]]; });
@@ -60,15 +65,24 @@
             pickRow(entry, i, 'phase', 'Used in', [['any', 'Whole fight'], ['first', 'First phase'], ['second', 'Second phase']], a.phase),
             num(entry, i, 'weight', 'Weight', a.weight), num(entry, i, 'windup', 'Warning (s)', a.windup),
             (def.uses || []).map((f) => num(entry, i, f, EF.ATTACK_FIELDS[f] || f, a[f])),
+            obj.behavior === 'custom' ? num(entry, i, 'range', 'Only within (px, 0 = sight)', a.range || 0) : null,
+            def.picksTarget ? pickRow(entry, i, 'target', 'Appears', [['front', 'In your way'], ['above', 'Above you'], ['under', 'Under your feet']], a.target) : null,
             def.picksEnemy ? pickRow(entry, i, 'enemy', 'Minion', ed.names('enemies').filter(([id]) => ed.data.enemies[id].behavior !== 'boss'), a.enemy || 'crawler') : null,
-            pickRow(entry, i, 'sprite', 'Shot art', [['', '(default)'], ...spriteIds()], a.sprite || '')));
+            def.art === false ? null : pickRow(entry, i, 'sprite', def.artLabel || 'Shot art', [['', '(default)'], ...spriteIds()], a.sprite || ''),
+            def.art === false ? null : ed.button('Draw new art', () => {
+              let id = 'art_' + entry.type, n = 2;
+              while (ed.data.sprites[id]) id = 'art_' + entry.type + '_' + n++;
+              const from = ed.data.sprites[a.sprite || (entry.type === 'block' ? 'conjured_block' : entry.type === 'mine' || entry.type === 'orbit' ? 'mine' : 'seed')];
+              change((n2) => { n2[i] = Object.assign({}, entry, { sprite: id }); ed.data.sprites[id] = EF.clone(from); });
+              ed.openSprite(id);
+            })));
       }),
       ed.button('+ Add attack', () => change((n) => { n.push({ type: 'leap' }); })));
   }
 
   function control(obj, [key, , type, extra]) {
     const v = obj[key];
-    const set = (val) => ed.edit(() => { obj[key] = val; });
+    const set = (val) => ed.edit(() => { obj[key] = val; if (key === 'move') obj.gravity = val !== 'fly'; });
     if (type === 'text') return h('input', { value: v || '', onchange: (e) => set(e.target.value) });
     if (type === 'num') return h('input', { type: 'number', step: 'any', value: v === undefined ? 0 : v, onchange: (e) => set(Number(e.target.value) || 0) });
     if (type === 'bool') return h('input', { type: 'checkbox', checked: !!v, onchange: (e) => set(e.target.checked) });
@@ -132,7 +146,8 @@
       const keys = Object.keys(coll);
       if (!keys.includes(selected[name])) selected[name] = keys[0];
       const key = selected[name], item = coll[key];
-      if (item && item.behavior === 'boss') EF.bossDefaults(item); // show real values, not blanks
+      if (item && item.behavior === 'boss') EF.bossDefaults(item);
+      if (item && item.behavior === 'custom') EF.customDefaults(item); // show real values, not blanks
       const label = (k) => coll[k].name || (coll[k].speaker ? k + ' (' + coll[k].speaker + ')' : k);
 
       const create = (copy) => {
@@ -164,7 +179,7 @@
           h('div', { class: 'list' }, keys.map((k) => ed.button([coll[k].sprite ? ed.thumb(coll[k].sprite) : null, label(k)], () => { selected[name] = k; ed.render(); }, k === key)))),
         h('section', { class: 'stage' }, item
           ? h('div', { class: 'form' }, h('h3', {}, isTiles ? 'Tile' : 'id: ' + key),
-            sc.fields.filter((f) => (f[2] !== 'loot' || item.effect === 'lootbox') && (!BOSS_ONLY.includes(f[0]) || item.behavior === 'boss')).map((f) => (['shop', 'color', 'art', 'need', 'loot', 'worn', 'attacks'].includes(f[2]) ? h('div', { class: 'field' }, h('span', {}, f[1]), control(item, f)) : ed.field(f[1], control(item, f)))))
+            sc.fields.filter((f) => (f[2] !== 'loot' || item.effect === 'lootbox') && (sc.coll !== 'enemies' || shows(item, f[0]))).map((f) => (['shop', 'color', 'art', 'need', 'loot', 'worn', 'attacks'].includes(f[2]) ? h('div', { class: 'field' }, h('span', {}, f[1]), control(item, f)) : ed.field(f[1], control(item, f)))))
           : h('p', { class: 'hint' }, 'Nothing here yet. Press New.')));
     } });
   }
@@ -193,7 +208,7 @@
         h('input', { type: 'checkbox', checked: p.tools.includes(id), onchange: (e) => ed.edit(() => { p.tools = p.tools.filter((t) => t !== id); if (e.target.checked) p.tools.push(id); }) }), ' ' + n))),
       h('h3', {}, 'Hero animations'),
       Object.keys(p.sprites).map((k) => f(p.sprites, k, k, 'sprite')),
-      h('h3', {}, 'Palette (32 colours)'),
+      h('h3', {}, 'Palette (' + d.palette.length + ' colours)'),
       h('div', { class: 'row' }, d.palette.map((c, i) => h('input', { type: 'color', value: c, style: 'width:36px;padding:0', onchange: (e) => ed.edit(() => { d.palette[i] = e.target.value; }) }))))));
   } });
 })(window.EF);

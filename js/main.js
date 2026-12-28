@@ -4,6 +4,8 @@
   const missing = [];
   if (!window.EF_PACK3) missing.push('data/pack3.js');
   if (!EF.updateBoss) missing.push('js/bosses.js');
+  if (!EF.updateCustom) missing.push('js/attacks.js');
+  if (!window.EF_PACK4) missing.push('data/pack4.js');
   if (!EF.Game.prototype.drawGear) missing.push('js/gear.js');
   if (!EF.Game.prototype.openLoot) missing.push('js/loot.js');
   let waiting = missing.length;

@@ -46,6 +46,7 @@
   function shockwaves(game, e, a, speed) {
     for (const dir of [-1, 1]) game.shots.push({ x: e.x + e.w / 2 - 4, y: e.y + e.h - 8, w: 8, h: 8, vx: dir * speed, vy: 0, damage: e.def.damage || 1, life: 2, sprite: a.sprite || 'seed' });
   }
+  EF.attackKit = { zone, floorY };
   const A = EF.bossAttack;
   const towardPlayer = (game, e) => (game.player.x + game.player.w / 2 < e.x + e.w / 2 ? -1 : 1);
 
@@ -303,10 +304,14 @@
     const p = game.player;
     for (const z of game.zones) {
       if (z.warn > 0) { z.warn -= dt; continue; }
-      if (z.active > 0 && p.x < z.x + z.w && p.x + p.w > z.x && p.y < z.y + z.h && p.y + p.h > z.y) game.damage(z.damage, z.x + z.w / 2);
+      if (z.active > 0 && p.x < z.x + z.w && p.x + p.w > z.x && p.y < z.y + z.h && p.y + p.h > z.y) {
+        if (z.effect && !p.shield) for (const [k, secs] of Object.entries(z.effect)) p.status[k] = Math.max(p.status[k] || 0, secs);
+        if (z.damage > 0) game.damage(z.damage, z.x + z.w / 2);
+      }
       z.active -= dt;
     }
-    game.zones = game.zones.filter((z) => z.warn > 0 || z.active > 0);
+    for (const z of game.zones) if (z.follow && z.owner) { z.x = z.owner.x + z.follow.dx; z.y = z.owner.y + z.follow.dy; }
+    game.zones = game.zones.filter((z) => (z.warn > 0 || z.active > 0) && !(z.follow && z.owner.dead));
   };
   EF.drawZones = function (game, cx, cy) {
     const g = game.g, flash = Math.floor(game.time * 12) % 2;
@@ -316,6 +321,15 @@
       if (z.warn > 0) { // faint fill and flashing outline: not dangerous yet
         g.globalAlpha = 0.22; g.fillRect(x, y, w, h); g.globalAlpha = 1;
         if (flash) { g.fillRect(x, y, w, 1); g.fillRect(x, y + h - 1, w, 1); g.fillRect(x, y, 1, h); g.fillRect(x + w - 1, y, 1, h); }
+      } else if (z.sprite) {
+        EF.drawSprite(g, game.data, z.sprite, x + w / 2, y + h, { frame: game.time * 12 });
+      } else if (z.cloud) {
+        g.globalAlpha = 0.55;
+        for (let i = 0; i < 14; i++) g.fillRect(x + ((i * 17 + Math.floor(game.time * 9)) % Math.max(1, w - 6)), y + ((i * 11) % Math.max(1, h - 5)), 6, 5);
+        g.globalAlpha = 1;
+      } else if (z.spiky) { // a ring of points around the body
+        for (let i = 0; i < w; i += 5) { g.fillRect(x + i, y + 2, 2, 4); g.fillRect(x + i + 1, y, 1, 2); g.fillRect(x + i, y + h - 6, 2, 4); }
+        for (let i = 0; i < h; i += 5) { g.fillRect(x, y + i, 5, 2); g.fillRect(x + w - 5, y + i, 5, 2); }
       } else {
         g.fillRect(x, y, w, h);
         g.fillStyle = '#fff';

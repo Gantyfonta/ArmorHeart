@@ -46,6 +46,15 @@
     });
   }
 
+  /* Select a colour, adding it to the project palette if it is new. */
+  function useColor(hex) {
+    const value = hex.toLowerCase(), pal = ed.data.palette;
+    const found = pal.findIndex((c) => c.toLowerCase() === value);
+    if (ui.tool !== 'fill') ui.tool = 'pencil';
+    if (found >= 0) { ui.color = EF.CHARS[found]; ed.render(); return; }
+    if (pal.length >= EF.CHARS.length) return alert('The palette is full (' + EF.CHARS.length + ' colours).');
+    ed.edit(() => { ui.color = EF.CHARS[pal.length]; pal.push(value); });
+  }
   function moveFrame(from, to) {
     const s = sprite();
     if (to < 0 || to >= s.frames.length || from === to) return;
@@ -158,7 +167,11 @@
     const right = h('aside', { class: 'right' },
       h('h3', {}, 'Palette'),
       h('div', { class: 'swatches' }, d.palette.map((c, i) => h('button', { type: 'button', title: c, style: 'background:' + c, class: ui.color === EF.CHARS[i] ? 'on' : '', onclick: () => { ui.color = EF.CHARS[i]; if (ui.tool === 'erase' || ui.tool === 'pick') ui.tool = 'pencil'; ed.render(); } }))),
-      h('p', { class: 'hint' }, 'Edit the colours themselves on the Game tab. Right-click erases.'),
+      h('div', { class: 'row', style: 'margin-top:6px' },
+        h('input', { type: 'color', id: 'anycolor', title: 'Pick any colour', value: d.palette[EF.CHARS.indexOf(ui.color)] || '#ff00ff', style: 'width:52px;height:30px;padding:0',
+          onchange: (e) => useColor(e.target.value) }),
+        h('span', { class: 'hint' }, 'Custom: pick any colour')),
+      h('p', { class: 'hint' }, 'A new colour is added to the swatches. Edit swatches on the Game tab. Right-click erases.'),
       h('h3', {}, 'Animation preview'), preview,
       h('h3', {}, 'Size'),
       ed.field('Width', h('input', { type: 'number', value: s.w, onchange: (e) => resize(+e.target.value, s.h) })),

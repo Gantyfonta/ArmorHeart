@@ -64,6 +64,10 @@ Keep the arrival spawn a tile or two clear of the return exit.
 Opening a locked gate uses up one key; a shard gate uses up its shards. Keys stack, so place or drop as many as you need.
 Touching gate tiles of the same type count as one door. A tile option on the Tiles tab keeps the key or items instead.
 
+## Custom enemies
+Set an enemy's behaviour to `custom`, choose ground, flying or stationary, switch gravity on or off, pick a movement pattern and add attacks.
+The attacks (in `js/attacks.js` and `js/bosses.js`) work for both custom enemies and bosses.
+
 ## Audio
 Put files in `audio/music` and `audio/sfx`; each folder has a short note on naming.
 

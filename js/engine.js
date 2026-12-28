@@ -67,7 +67,7 @@
     spawnPlayer() {
       this.player = { x: 0, y: 0, w: 8, h: 14, vx: 0, vy: 0, face: 1, ground: false, wall: 0,
         hp: this.maxHp, ember: 0, grapple: null, shield: false, pound: false, climbing: false, gadgetCd: 0, inv: 0, coyote: 0, buffer: 0, airJump: true, airDash: true,
-        dash: 0, dashCd: 0, attack: 0, cooldown: 0, swing: null, healing: 0, lock: 0, drop: 0, anim: 0, safe: null };
+        status: {}, dash: 0, dashCd: 0, attack: 0, cooldown: 0, swing: null, healing: 0, lock: 0, drop: 0, anim: 0, safe: null };
     }
 
     /* ---------- level loading ---------- */
@@ -80,7 +80,7 @@
       this.tiles = level.tiles.map((r) => r.split(''));
       const broken = this.save.broken[id] || [];
       for (const k of broken) { const [x, y] = k.split(',').map(Number); if (this.tiles[y]) this.tiles[y][x] = '.'; }
-      this.bombs = []; this.crumbling = {}; this.zones = [];
+      this.bombs = []; this.crumbling = {}; this.zones = []; this.mines = []; this.temp = [];
       this.enemies = []; this.shots = []; this.pickups = []; this.props = []; this.exits = []; this.particles = [];
       let spawn = null, anySpawn = null;
       level.entities.forEach((e, i) => {
@@ -100,6 +100,7 @@
       if (s && s.level === id) this.enemies.push({ shade: true, def: { sprite: 'shade', damage: 0, behavior: 'shade', coins: 0 }, x: s.x, y: s.y, w: 12, h: 14, vx: 0, vy: 0, hp: 5, face: 1, t: 0, flash: 0 });
       this.dialogQueue = []; this.lootQueue = [];
       const p = this.player;
+      p.status = {};
       const sp = spawn || anySpawn || { x: 2, y: 2 };
       const px = at ? at.x : sp.x, py = at ? at.y : sp.y;
       p.x = px * T + (T - p.w) / 2; p.y = (py + 1) * T - p.h;
@@ -316,9 +317,11 @@
         this.freeze -= dt; this.player.buffer = pr.jump ? 0.12 : this.player.buffer; return;
       }
       this.save.playTime += dt;
+      this.applyStatus(dt);
       this.updatePlayer(dt);
       if (this.state !== 'play') return;
       this.updateRoamers(dt);
+      this.updateTraps(dt);
       this.updateEnemies(dt);
       // with several bosses in a room, the health bar follows the closest
       const bosses = this.enemies.filter((e) => e.def.behavior === 'boss');
@@ -349,7 +352,7 @@
     updatePlayer(dt) {
       const p = this.player, held = this.input.held, pr = this.input.pressed, cfg = this.data.player;
       const dir = (held.right ? 1 : 0) - (held.left ? 1 : 0);
-      const speed = cfg.speed * (1 + (this.bonus('speedBonus') + this.save.speedUp) / 100);
+      const speed = cfg.speed * (p.status.slow > 0 ? 0.45 : 1) * (1 + (this.bonus('speedBonus') + this.save.speedUp) / 100);
       const jumpV = cfg.jump * (1 + (this.bonus('jumpBonus') + this.save.jumpUp) / 100);
       p.gadgetCd = Math.max(0, p.gadgetCd - dt);
       const here = this.tileAt(Math.floor((p.x + p.w / 2) / T), Math.floor((p.y + p.h / 2) / T)) || {};
@@ -501,8 +504,9 @@
       }
     }
     breakTile(tx, ty) {
+      const temporary = (this.tileByChar[this.tiles[ty][tx]] || {}).temp;
       this.tiles[ty][tx] = '.';
-      (this.save.broken[this.levelId] = this.save.broken[this.levelId] || []).push(tx + ',' + ty);
+      if (!temporary) (this.save.broken[this.levelId] = this.save.broken[this.levelId] || []).push(tx + ',' + ty);
       this.spark(tx * T + 8, ty * T + 8, '#716b8f', 14, 110); this.shake = 4; EF.sfx('break');
     }
     updateBombs(dt) {
@@ -640,7 +644,7 @@
         else if (s.aim.x) { p.vx = -s.aim.x * 90; p.lock = 0.07; }
       };
       for (const e of this.enemies) {
-        if (e.dead || s.hit.has(e) || !overlap(box, e)) continue;
+        if (e.dead || e.hidden || s.hit.has(e) || !overlap(box, e)) continue;
         s.hit.add(e);
         this.hurtEnemy(e, s.damage, s.aim.x * s.wp.knockback, s.aim.y * s.wp.knockback);
         p.ember = Math.min(99, p.ember + cfg.emberPerHit);
@@ -659,6 +663,7 @@
       if (s.t > 0.13) p.swing = null;
     }
     hurtEnemy(e, dmg, kx, ky) {
+      if (e.hidden) return;
       if (e.shielded) { e.flash = 0; this.spark(e.x + e.w / 2, e.y + e.h / 2, '#a8ecf2', 6, 90); EF.sfx('talk'); return; }
       e.hp -= dmg; e.flash = 0.12;
       const weight = e.def.weight === undefined ? 1 : e.def.weight;
@@ -683,6 +688,7 @@
     }
     killEnemy(e) {
       e.dead = true;
+      if (e.stolen) { this.save.coins += e.stolen; this.toast('Coins recovered'); }
       if (e.def.sound) EF.sfx('hit', e.def.sound);
       const cx = e.x + e.w / 2, cy = e.y + e.h / 2;
       this.spark(cx, cy, '#f2a14a', 16, 130);
@@ -732,6 +738,45 @@
       this.state = 'play';
     }
 
+    /* Stun, root and hex work by changing what the controls do. */
+    applyStatus(dt) {
+      const s = this.player.status, held = this.input.held, pr = this.input.pressed;
+      for (const k of Object.keys(s)) s[k] = Math.max(0, s[k] - dt);
+      const block = (keys) => { for (const k of keys) { delete held[k]; delete pr[k]; } };
+      if (s.confuse > 0) { const l = held.left; held.left = held.right; held.right = l; }
+      if (s.root > 0) block(['left', 'right', 'jump', 'dash']);
+      if (s.stun > 0) block(['left', 'right', 'up', 'down', 'jump', 'dash', 'attack', 'use', 'heal']);
+    }
+    /* Conjured blocks: real solid tiles that disappear again. */
+    addTempBlock(tx, ty, sprite, seconds) {
+      if (tx < 1 || ty < 1 || tx >= this.W - 1 || ty >= this.H || this.tiles[ty][tx] !== '.') return false;
+      const box = { x: tx * T, y: ty * T, w: T, h: T };
+      if (overlap(box, this.player) || this.enemies.some((e) => !e.dead && overlap(box, e))) return false;
+      let ch = Object.keys(this.tileByChar).find((c) => this.tileByChar[c].temp && this.tileByChar[c].sprite === sprite);
+      if (!ch) {
+        ch = String.fromCharCode(0xe000 + Object.values(this.tileByChar).filter((t) => t.temp).length);
+        this.tileByChar[ch] = { sprite, solid: true, temp: true, breakable: true };
+      }
+      this.tiles[ty][tx] = ch;
+      this.temp.push({ tx, ty, ch, t: Number(seconds) || 3 });
+      this.spark(tx * T + 8, ty * T + 8, '#d66fc2', 10, 60);
+      return true;
+    }
+    updateTraps(dt) {
+      for (const b of this.temp) {
+        b.t -= dt;
+        if (b.t <= 0 && this.tiles[b.ty][b.tx] === b.ch) { this.tiles[b.ty][b.tx] = '.'; this.spark(b.tx * T + 8, b.ty * T + 8, '#8a3f9c', 8, 50); }
+      }
+      this.temp = this.temp.filter((b) => b.t > 0);
+      for (const m of this.mines) {
+        m.t -= dt; m.arm -= dt;
+        if (m.arm <= 0 && overlap(m, this.player)) {
+          m.t = 0; this.spark(m.x + 5, m.y + 4, '#f2a14a', 20, 130); this.shake = 6; EF.sfx('break'); this.damage(m.damage, m.x + 5);
+        }
+      }
+      this.mines = this.mines.filter((m) => m.t > 0);
+    }
+
     /* NPCs that wander near where they were placed, and stop for the player. */
     updateRoamers(dt) {
       const p = this.player;
@@ -768,7 +813,8 @@
         const sees = dist < (d.sight || 100);
         e.t += dt; e.flash = Math.max(0, e.flash - dt); e.stun = Math.max(0, (e.stun || 0) - dt);
         if (d.behavior === 'shade') { e.y += Math.sin(e.t * 3) * 0.15; continue; }
-        if (e.stun > 0 && d.behavior !== 'boss') {
+        if (d.behavior === 'custom') { if (EF.updateCustom) EF.updateCustom(this, e, dt); if (e.dead) continue; }
+        else if (e.stun > 0 && d.behavior !== 'boss') {
           if (d.behavior !== 'flyer') e.vy += grav * dt;
           this.move(e, dt);
         } else if (d.behavior === 'flyer') {
@@ -810,9 +856,9 @@
           this.move(e, dt);
         }
         if (this.hazardTouch(e) || e.y > this.H * T + 48) {
-          if (d.behavior !== 'boss') { e.dead = true; this.spark(cx, cy, '#f2a14a', 10, 80); continue; }
+          if (d.behavior !== 'boss' && !(d.behavior === 'custom' && d.move === 'fly')) { e.dead = true; this.spark(cx, cy, '#f2a14a', 10, 80); continue; }
         }
-        if (d.damage && overlap(p, { x: e.x + 1, y: e.y + 1, w: e.w - 2, h: e.h - 2 })) {
+        if (d.damage && !e.hidden && overlap(p, { x: e.x + 1, y: e.y + 1, w: e.w - 2, h: e.h - 2 })) {
           if (p.shield && Math.sign(cx - (p.x + p.w / 2)) === p.face) { p.vx = -p.face * 90; p.lock = 0.1; e.vx = p.face * 60 * (d.weight || 0); e.stun = 0.2; }
           else this.damage(d.damage, cx);
         }
@@ -853,7 +899,7 @@
         }
         if (s.life <= 0) continue;
         if (s.friendly) {
-          const e = this.enemies.find((en) => !en.dead && overlap(s, en));
+          const e = this.enemies.find((en) => !en.dead && !en.hidden && overlap(s, en));
           if (e) { s.life = 0; this.hurtEnemy(e, s.damage, Math.sign(s.vx) * s.knockback, 0); }
         } else if (overlap(s, this.player)) {
           if (this.player.shield) { s.friendly = true; s.vx = -s.vx; s.vy = -s.vy; s.damage = 10; s.knockback = 80; EF.sfx('hit'); }
@@ -1065,9 +1111,12 @@
         else if (kind === 'heart') sprite = 'heart';
         EF.drawSprite(g, data, sprite, it.x + it.w / 2 - cx, it.y + it.h - cy + bob + (sprite === 'coin' ? 1 : 0), { frame: this.time * 8 });
       }
+      for (const m of this.mines) EF.drawSprite(g, data, m.sprite, m.x + 5 - cx, m.y + 8 - cy, { frame: m.arm > 0 ? 0 : this.time * 4 });
       for (const e of this.enemies) {
+        if (e.hidden) continue;
         const d = e.def;
         let frame = e.t * 6;
+        if (d.behavior === 'custom') frame = e.casting || e.atk ? 1 : d.move === 'still' ? 0 : this.time * 5;
         if (d.behavior === 'turret') frame = e.t > d.fireDelay - 0.35 ? 1 : 0;
         if (d.behavior === 'boss') frame = e.casting ? 2 : Math.floor(this.time * 4) % 2;
         if (d.behavior === 'hopper') frame = e.ground ? (e.t > d.fireDelay - 0.3 ? 1 : 0) : 0;
@@ -1108,6 +1157,8 @@
 
       if (this.level.front) this.drawTiles(this.level.front, cx, cy);
       if (this.level.dark) this.drawDarkness(cx, cy);
+      const ail = [['stun', 'STUNNED'], ['root', 'SNARED'], ['confuse', 'HEXED'], ['slow', 'CHILLED']].find(([k]) => p.status[k] > 0);
+      if (ail && this.state === 'play') this.plate(ail[1], p.x + p.w / 2 - cx, p.y - cy - 12);
       if (this.state === 'play' && p.ground) {
         const o = this.props.find((q) => overlap(p, q));
         if (o) this.plate(o.type === 'bench' ? 'UP: REST' : o.type === 'sign' ? 'UP: READ' : 'UP: TALK', o.cx - cx, o.by - cy - 30);
