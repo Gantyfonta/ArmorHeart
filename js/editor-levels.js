@@ -37,7 +37,7 @@
   }
 
   function draw(canvas) {
-    const L = level(), g = canvas.getContext('2d'), z = ui.zoom;
+    const L = level(), g = canvas.getContext('2d'), z = ui.zoom * detail(L);
     g.setTransform(z, 0, 0, z, 0, 0);
     g.imageSmoothingEnabled = false;
     const th = EF.THEMES[L.theme] || EF.THEMES.cavern;
@@ -85,6 +85,11 @@
     }
   }
 
+  /* Browsers refuse very large canvases, so big levels are drawn at lower resolution and stretched. */
+  function detail(L) {
+    const w = L.width * T * ui.zoom, h2 = L.height * T * ui.zoom;
+    return Math.min(1, 30000 / w, 30000 / h2, Math.sqrt(64e6 / (w * h2)));
+  }
   function setCell(x, y, ch) {
     const rows = level()[ui.layer];
     if (rows[y] && x >= 0 && x < rows[y].length) rows[y] = rows[y].slice(0, x) + ch + rows[y].slice(x + 1);
@@ -92,13 +97,15 @@
   function flood(x, y, ch) {
     const L = level(), rows = L[ui.layer], target = rows[y][x];
     if (target === ch) return;
+    const grid = rows.map((r) => r.split('')); // edit as arrays so huge areas fill quickly
     const stack = [[x, y]];
     while (stack.length) {
       const [cx, cy] = stack.pop();
-      if (cx < 0 || cy < 0 || cx >= L.width || cy >= L.height || rows[cy][cx] !== target) continue;
-      setCell(cx, cy, ch);
+      if (cx < 0 || cy < 0 || cx >= L.width || cy >= L.height || grid[cy][cx] !== target) continue;
+      grid[cy][cx] = ch;
       stack.push([cx + 1, cy], [cx - 1, cy], [cx, cy + 1], [cx, cy - 1]);
     }
+    grid.forEach((r, i) => { rows[i] = r.join(''); });
   }
   const entityAt = (x, y) => {
     const list = level().entities;
@@ -174,8 +181,10 @@
 
   function resize(w, hgt) {
     const L = level();
-    w = Math.max(20, Math.min(300, Math.round(w) || L.width));
-    hgt = Math.max(12, Math.min(150, Math.round(hgt) || L.height));
+    w = Math.max(20, Math.round(w) || L.width); // one screen is the smallest level
+    hgt = Math.max(12, Math.round(hgt) || L.height);
+    // no maximum, only a check against typos such as 30000
+    if (w * hgt > 200000 && !confirm(w + ' x ' + hgt + ' is very large and will make the editor slow. Continue?')) return ed.render();
     ed.edit(() => {
       for (const layer of ['tiles', 'back', 'front']) L[layer] = Array.from({ length: hgt }, (_, y) => ((L[layer][y] || '') + '.'.repeat(w)).slice(0, w));
       L.width = w; L.height = hgt;
@@ -234,7 +243,7 @@
     if (e.type === 'exit') {
       out.push(ed.field('To level', ed.select(ed.names('levels'), e.to, (v) => ed.edit(() => { e.to = v; e.spawn = spawnsIn(v)[0] || ''; }))));
       out.push(ed.field('Arrive at spawn point', ed.select(spawnsIn(e.to), e.spawn, (v) => set('spawn', v))));
-      out.push(ed.field('Height in tiles', h('input', { type: 'number', min: 1, max: 20, value: e.h || 2, onchange: (ev) => set('h', Math.max(1, +ev.target.value || 2)) })));
+      out.push(ed.field('Height in tiles', h('input', { type: 'number', min: 1, value: e.h || 2, onchange: (ev) => set('h', Math.max(1, +ev.target.value || 2)) })));
     }
     out.push(ed.button('Delete object', () => ed.edit(() => { level().entities.splice(ui.sel, 1); ui.sel = -1; })));
     return h('div', {}, out);
@@ -252,7 +261,8 @@
   ed.tabs.push({ name: 'Levels', render(main) {
     const L = level();
     if (!ed.data.tiles.some((t) => t.char === ui.tile)) ui.tile = (ed.data.tiles[0] || {}).char || '.';
-    const canvas = h('canvas', { id: 'map', width: L.width * T * ui.zoom, height: L.height * T * ui.zoom });
+    const canvas = h('canvas', { id: 'map', width: Math.floor(L.width * T * ui.zoom * detail(L)), height: Math.floor(L.height * T * ui.zoom * detail(L)),
+      style: 'width:' + L.width * T * ui.zoom + 'px;height:' + L.height * T * ui.zoom + 'px;image-rendering:pixelated' });
     const pick = (k, v) => { ui[k] = v; ed.render(); };
     const left = h('aside', {},
       h('h3', {}, 'Level'),

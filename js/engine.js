@@ -260,6 +260,11 @@
 
     openDialog(speaker, pages, after) {
       if (this.state === 'dialog' || this.state === 'loot') { this.dialogQueue.push([speaker, pages, after]); return; }
+      pages = [].concat(...pages.map((text) => {
+        const lines = EF.wrap(text, 70), out = [];
+        for (let i = 0; i < lines.length; i += 5) out.push(lines.slice(i, i + 5).join('\n'));
+        return out;
+      }));
       this.dialog = { speaker, pages: pages.length ? pages : ['...'], page: 0, chars: 0, after };
       this.state = 'dialog';
     }
@@ -594,6 +599,11 @@
             reply(npc.yesReply, () => { if (npc.yesGive) this.give(npc.yesGive); if (this.state === 'play') openShop(); });
           } };
         this.state = 'ask';
+        const lines = EF.wrap(npc.question, 70); // a long question: read the start as dialogue first
+        if (lines.length > 4) {
+          this.ask.text = lines.slice(-4).join('\n');
+          this.openDialog(npc.name, [lines.slice(0, -4).join('\n')], () => { this.state = 'ask'; });
+        }
       });
     }
     updateAsk() {
@@ -1285,14 +1295,20 @@
     }
     drawShop() {
       const s = this.shop, list = s.npc.shop;
-      this.box(50, 24, 220, 40 + list.length * 12);
-      EF.text(this.g, s.npc.name, 60, 32, '#ffe07a');
-      list.forEach((item, i) => {
-        const sold = this.soldOut(item, i), color = sold ? '#4a4568' : i === s.sel ? '#fff' : '#a39fbc';
-        EF.text(this.g, (i === s.sel ? '> ' : '  ') + this.itemName(item.give), 60, 46 + i * 12, color);
-        EF.text(this.g, sold ? 'SOLD' : item.price + 'C', 230, 46 + i * 12, color);
-      });
-      EF.text(this.g, (s.sel === list.length ? '> ' : '  ') + 'Leave', 60, 46 + list.length * 12, s.sel === list.length ? '#fff' : '#a39fbc');
+      const rows = list.length + 1, seen = Math.min(rows, 10); // the last row is "Leave"
+      const first = clamp(s.sel - 5, 0, rows - seen);
+      this.box(50, 14, 220, 28 + seen * 12);
+      EF.text(this.g, s.npc.name, 60, 22, '#ffe07a');
+      for (let n = 0; n < seen; n++) {
+        const i = first + n, item = list[i], y = 36 + n * 12, on = i === s.sel;
+        const sold = item && this.soldOut(item, i), color = sold ? '#4a4568' : on ? '#fff' : '#a39fbc';
+        EF.text(this.g, (on ? '> ' : '  ') + (item ? this.itemName(item.give) : 'Leave'), 60, y, color);
+        if (item) EF.text(this.g, sold ? 'SOLD' : item.price + 'C', 230, y, color);
+      }
+      this.g.fillStyle = '#ffe07a'; // scroll arrows
+      const arrow = (y, dir) => { for (let k = 0; k < 3; k++) this.g.fillRect(260 - k, y + k * dir, 1 + k * 2, 1); };
+      if (first > 0) arrow(37, 1);
+      if (first + seen < rows) arrow(39 + (seen - 1) * 12, -1);
     }
     drawTitle() {
       const g = this.g, m = this.data.meta;

@@ -153,8 +153,7 @@
       const create = (copy) => {
         if (isTiles) {
           const used = new Set(coll.map((t) => t.char));
-          const char = 'abcdefghijklmnopqrstuvwxyzACDEFHJKLNOPQRSTUVWYZ0123456789@$&*+?!'.split('').find((c) => !used.has(c));
-          if (!char) return alert('No tile slots left.');
+          const char = EF.freeTileChar(used.add('.'));
           const base = copy ? EF.clone(item) : { name: 'New tile', group: 'Mine', sprite: 't_stone', solid: true, oneway: false, hazard: false, breakable: false, locked: false, light: 0 };
           ed.edit(() => { coll.push(Object.assign(base, { char, id: 'tile_' + char, group: 'Mine' })); selected[name] = String(coll.length - 1); });
         } else {

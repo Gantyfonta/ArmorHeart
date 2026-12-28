@@ -37,8 +37,8 @@
     ed.edit(() => { delete d.sprites[ui.id]; ui.id = Object.keys(d.sprites)[0]; ui.frame = 0; });
   }
   function resize(w, hgt) {
-    w = Math.max(1, Math.min(64, Math.round(w) || 16));
-    hgt = Math.max(1, Math.min(64, Math.round(hgt) || 16));
+    w = Math.max(1, Math.min(1024, Math.round(w) || 16));
+    hgt = Math.max(1, Math.min(1024, Math.round(hgt) || 16));
     ed.edit(() => {
       const s = sprite();
       s.frames = s.frames.map((f) => Array.from({ length: hgt }, (_, y) => ((f[y] || '') + '.'.repeat(w)).slice(0, w)));

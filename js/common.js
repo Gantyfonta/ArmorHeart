@@ -4,7 +4,13 @@
   EF.TILE = 16;
   // one character per palette colour; the extra letters leave room for custom colours
   EF.CHARS = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ' +
-    Array.from({ length: 192 }, (_, i) => String.fromCharCode(0xc0 + i)).join('');
+    Array.from({ length: 192 }, (_, i) => String.fromCharCode(0xc0 + i)).join('') +
+    Array.from({ length: 20000 }, (_, i) => String.fromCharCode(0x4e00 + i)).join('');
+  /* A one-character ID for a new tile. Plain letters first, then thousands of spares. */
+  EF.freeTileChar = (used) => {
+    for (const c of 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@$&*+?!%:;<>-_{}[]()/') if (!used.has(c)) return c;
+    for (let code = 0x4e00; code < 0x9e00; code++) if (!used.has(String.fromCharCode(code))) return String.fromCharCode(code);
+  };
   EF.DRAFT_KEY = 'emberforge.draft';
   EF.BEHAVIORS = ['custom', 'walker', 'hopper', 'flyer', 'turret', 'charger', 'boss'];
   EF.ABILITIES = ['dash', 'walljump', 'doublejump', 'light', 'key', 'none'];
@@ -51,10 +57,9 @@
       renamed[id] = target;
     }
     const used = new Set(data.tiles.map((t) => t.char).concat('.'));
-    const spare = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@$&*+?!%:;<>-_{}[]()/';
     for (const src of pack.tiles) {
       const t = EF.clone(src);
-      if (used.has(t.char)) t.char = spare.split('').find((c) => !used.has(c));
+      if (used.has(t.char)) t.char = EF.freeTileChar(used);
       if (!t.char) break;
       used.add(t.char);
       t.sprite = renamed[t.sprite] || t.sprite;
