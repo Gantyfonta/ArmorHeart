@@ -27,7 +27,14 @@
       this.menu = 0;
       this.darkCanvas = document.createElement('canvas');
       this.darkCanvas.width = W; this.darkCanvas.height = H;
+      this.slot = 0;
+      this.run = null; // set while a speedrun is going
       if (this.opt.playtest) this.newGame();
+      else {
+        this.adoptOldSave();
+        // closing the tab keeps coins and items picked up since the last fire
+        addEventListener('pagehide', () => { if (this.state === 'play' || this.state === 'pause') this.writeSave(); });
+      }
     }
 
     /* ---------- save data ---------- */
@@ -36,13 +43,25 @@
       return { tools: (p.tools || []).slice(), weapons: this.data.weapons[p.weapon] ? [p.weapon] : [], weapon: 0,
         coins: p.coins || 0, hearts: p.hearts, items: {}, answered: {}, keys: {}, kills: {}, playTime: 0, gadget: 0, damage: 0, speedUp: 0, jumpUp: 0, taken: {}, broken: {}, bosses: {}, bench: null, shade: null };
     }
-    readSave() {
+    slotKey(n) { return this.saveKey + '.slot' + (n + 1); }
+    readSave(n) {
       if (this.opt.playtest) return null;
-      try { const s = JSON.parse(localStorage.getItem(this.saveKey)); return s && s.bench ? s : null; } catch (e) { return null; }
+      try {
+        const s = JSON.parse(localStorage.getItem(this.slotKey(n === undefined ? this.slot : n)));
+        return s && s.hearts ? s : null;
+      } catch (e) { return null; }
     }
     writeSave() {
-      if (this.opt.playtest) return;
-      try { localStorage.setItem(this.saveKey, JSON.stringify(this.save)); } catch (e) { /* storage unavailable */ }
+      if (this.opt.playtest || this.run) return; // speedruns are never stored
+      try { localStorage.setItem(this.slotKey(this.slot), JSON.stringify(this.save)); } catch (e) { /* storage unavailable */ }
+    }
+    eraseSave(n) { try { localStorage.removeItem(this.slotKey(n)); } catch (e) { /* storage unavailable */ } }
+    /* A save made before there were slots moves into slot 1. */
+    adoptOldSave() {
+      try {
+        const old = localStorage.getItem(this.saveKey);
+        if (old && !localStorage.getItem(this.slotKey(0))) { localStorage.setItem(this.slotKey(0), old); localStorage.removeItem(this.saveKey); }
+      } catch (e) { /* storage unavailable */ }
     }
     newGame() {
       this.save = this.freshSave();
@@ -60,7 +79,8 @@
       if (!s) return this.newGame();
       this.save = Object.assign(this.freshSave(), s);
       this.spawnPlayer();
-      this.load(s.bench.level, null, s.bench);
+      if (s.bench && this.data.levels[s.bench.level]) this.load(s.bench.level, null, s.bench);
+      else this.load(this.data.meta.startLevel, this.data.meta.startSpawn); // never rested at a fire yet
       this.state = 'play';
     }
 
@@ -281,17 +301,20 @@
       const inp = this.input, pr = inp.pressed;
       this.time += dt;
       this.updateMusic();
-      if (this.state === 'title') {
-        const items = this.readSave() ? 2 : 1;
-        if (pr.up || pr.down) this.menu = (this.menu + 1) % items;
-        if (pr.jump || pr.attack || pr.start) { EF.sfx('get'); if (this.readSave() && this.menu === 0) this.continueGame(); else this.newGame(); }
-      } else if (this.state === 'dialog') this.updateDialog(dt);
+      if (this.run && !this.run.done && !['title', 'pause', 'finished'].includes(this.state)) this.run.time += dt;
+      if (this.run && this.run.done && this.state === 'play') this.finishRun();
+      if (this.state === 'title') this.updateTitle();
+      else if (this.state === 'slots') this.updateSlots();
+      else if (this.state === 'finished' && this.time - this.doneAt > 1) {
+        if (pr.jump || pr.start) this.startSpeedrun();
+        else if (pr.pause || pr.attack || pr.dash) this.toTitle();
+            } else if (this.state === 'dialog') this.updateDialog(dt);
       else if (this.state === 'shop') this.updateShop();
       else if (this.state === 'ask') this.updateAsk();
       else if (this.state === 'loot') this.updateLoot(dt);
       else if (this.state === 'pause') {
         if (pr.pause || pr.start || pr.jump) this.state = 'play';
-        if (pr.attack && !this.opt.playtest) this.state = 'title';
+        if (pr.attack && !this.opt.playtest) { this.writeSave(); this.toTitle(); }
       } else if (this.state === 'dead') {
         this.deadT -= dt; this.updateParticles(dt);
         if (this.deadT <= 0) this.respawn();
@@ -299,9 +322,122 @@
       inp.pressed = {};
     }
 
+    /* ---------- title, save slots, speedrun ---------- */
+    toTitle() { this.state = 'title'; this.menu = this.run ? 1 : 0; this.run = null; this.boss = null; }
+    updateTitle() {
+      const pr = this.input.pressed;
+      if (pr.up || pr.down) { this.menu = 1 - this.menu; EF.sfx('talk'); }
+      if (pr.jump || pr.attack || pr.start) this.pickTitle(this.menu);
+    }
+    pickTitle(i) {
+      this.menu = i; EF.sfx('get');
+      if (i === 1) return this.startSpeedrun();
+      this.state = 'slots'; this.erasing = false;
+    }
+    updateSlots() {
+      const pr = this.input.pressed;
+      if (pr.left || pr.right) { this.slot = (this.slot + (pr.left ? 2 : 1)) % 3; this.erasing = false; EF.sfx('talk'); }
+      if (pr.pause || pr.dash) {
+        if (this.erasing) this.erasing = false; else this.state = 'title';
+      } else if (pr.attack) { // press twice to erase
+        if (!this.readSave()) return;
+        if (this.erasing) { this.eraseSave(this.slot); this.erasing = false; EF.sfx('break'); }
+        else { this.erasing = true; EF.sfx('hit'); }
+      } else if (pr.jump || pr.start) this.pickSlot(this.slot);
+    }
+    pickSlot(i) {
+      this.slot = i; this.erasing = false; this.run = null; EF.sfx('get');
+      if (this.readSave()) return this.continueGame();
+      this.newGame();
+      this.writeSave(); // claim the slot straight away
+    }
+    startSpeedrun() {
+      this.run = { time: 0, done: false };
+      this.newGame();
+    }
+    allBossesDown() {
+      let total = 0;
+      for (const [id, level] of Object.entries(this.data.levels)) {
+        for (const [i, e] of level.entities.entries()) {
+          if (e.type !== 'enemy' || (this.data.enemies[e.ref] || {}).behavior !== 'boss') continue;
+          total++;
+          if (!this.save.bosses[id + ':' + i]) return false;
+        }
+      }
+      return total > 0;
+    }
+    finishRun() {
+      const key = this.saveKey + '.best', best = this.bestTime();
+      this.run.record = !best || this.run.time < best;
+      if (this.run.record) try { localStorage.setItem(key, String(this.run.time)); } catch (e) { /* storage unavailable */ }
+      this.state = 'finished'; this.doneAt = this.time;
+    }
+    bestTime() { try { return Number(localStorage.getItem(this.saveKey + '.best')) || 0; } catch (e) { return 0; } }
+    clock(t) {
+      const m = Math.floor(t / 60), s = Math.floor(t % 60), c = Math.floor((t * 100) % 100), two = (n) => String(n).padStart(2, '0');
+      return m + ':' + two(s) + '.' + two(c);
+    }
+    /* Taps and mouse clicks on the menus, in screen pixels. */
+    click(x, y) {
+      if (this.state === 'title' && y >= 122 && y < 146) this.pickTitle(y < 134 ? 0 : 1);
+      else if (this.state === 'slots') {
+        const i = [0, 1, 2].find((n) => x >= 14 + n * 102 && x < 102 + n * 102 && y >= 40 && y < 140);
+        if (i !== undefined) this.pickSlot(i);
+        else if (y < 30 && x < 60) this.state = 'title';
+      } else if (this.state === 'finished' && this.time - this.doneAt > 1) this.toTitle();
+    }
+    /* The hero as a save left them: weapon in hand and tools worn. */
+    avatar(save) {
+      const c = this.avatarCanvas || (this.avatarCanvas = document.createElement('canvas'));
+      c.width = 40; c.height = 32;
+      const keep = [this.g, this.save, this.player];
+      this.g = c.getContext('2d');
+      this.g.imageSmoothingEnabled = false;
+      this.save = Object.assign(this.freshSave(), save || {});
+      this.player = { face: 1, ground: true, vx: 0, anim: 0, healing: 0, dash: 0, swing: null, shield: false, climbing: false, wall: 0 };
+      try {
+        if (this.drawGear) this.drawGear(true, 20, 28);
+        EF.drawSprite(this.g, this.data, this.data.player.sprites.idle, 20, 28, { frame: this.time * 2 });
+        if (this.drawGear) this.drawGear(false, 20, 28);
+      } finally { [this.g, this.save, this.player] = keep; }
+      return c;
+    }
+    drawSlots() {
+      const g = this.g;
+      this.drawBackground(this.time * 14);
+      this.center('CHOOSE A SAVE', 18, '#ffe07a', 2);
+      EF.text(g, '< BACK', 8, 6, '#716b8f');
+      for (let i = 0; i < 3; i++) {
+        const x = 14 + i * 102, on = i === this.slot, s = this.readSave(i);
+        const mid = (str, y, color) => EF.text(g, str, x + 44 - EF.textWidth(str) / 2, y, color);
+        g.fillStyle = on ? '#ffe07a' : '#4a4568'; g.fillRect(x, 40, 88, 100);
+        g.fillStyle = '#1f1c36'; g.fillRect(x + 2, 42, 84, 96);
+        mid('SLOT ' + (i + 1), 47, on ? '#fff' : '#a39fbc');
+        if (!s) { mid('EMPTY', 82, '#716b8f'); mid('NEW GAME', 122, on ? '#fff' : '#716b8f'); continue; }
+        g.drawImage(this.avatar(s), x + 4, 52, 80, 64);
+        const full = Object.assign(this.freshSave(), s), keep = this.save;
+        this.save = full;
+        const hearts = this.maxHp;
+        this.save = keep;
+        EF.drawSprite(g, this.data, 'heart', x + 22, 127);
+        EF.text(g, 'X' + hearts, x + 29, 119, '#fff');
+        EF.drawSprite(g, this.data, 'coin', x + 54, 127);
+        EF.text(g, String(full.coins), x + 61, 119, '#ffe07a');
+        if (on && this.erasing) { g.fillStyle = 'rgba(80,12,20,.9)'; g.fillRect(x + 2, 58, 84, 56); mid('ERASE?', 76, '#fff'); mid('X AGAIN', 90, '#ffe07a'); }
+      }
+      this.center('JUMP: PLAY    X: ERASE    ESC: BACK', 156, '#a39fbc');
+    }
+    drawFinished() {
+      this.drawBackground(this.time * 14);
+      this.center('RUN COMPLETE', 38, '#ffe07a', 3);
+      this.center(this.clock(this.run.time), 72, '#fff', 3);
+      this.center(this.run.record ? 'NEW BEST TIME!' : 'BEST  ' + this.clock(this.bestTime()), 102, this.run.record ? '#7cc65a' : '#a39fbc');
+      this.center('JUMP: RUN AGAIN    X: TITLE', 148, '#a39fbc');
+    }
+
     updateMusic() {
       let file = this.data.meta.music;
-      if (this.state !== 'title' && this.level) {
+      if (!['title', 'slots'].includes(this.state) && this.level) {
         file = this.level.music;
         const b = this.boss;
         if (b && b.def.music && Math.abs(b.x - this.player.x) < 220) file = b.def.music;
@@ -722,6 +858,7 @@
         const pages = (Array.isArray(raw) ? raw : String(raw).split(/\n\s*\n/)).map((t) => t.trim()).filter(Boolean);
         this.boss = this.enemies.find((o) => !o.dead && o.def.behavior === 'boss') || null;
         this.openDialog(e.def.name, pages, () => { if (e.def.reward) this.give(e.def.reward); });
+        if (this.run && this.allBossesDown()) this.run.done = true; // stops the clock
         this.writeSave();
       }
     }
@@ -1094,6 +1231,8 @@
     draw() {
       const g = this.g;
       if (this.state === 'title') return this.drawTitle();
+      if (this.state === 'slots') return this.drawSlots();
+      if (this.state === 'finished') return this.drawFinished();
       const p = this.player, data = this.data;
       const sx = this.shake ? (Math.random() - 0.5) * this.shake : 0;
       const sy = this.shake ? (Math.random() - 0.5) * this.shake : 0;
@@ -1174,6 +1313,7 @@
         if (o) this.plate(o.type === 'bench' ? 'UP: REST' : o.type === 'sign' ? 'UP: READ' : 'UP: TALK', o.cx - cx, o.by - cy - 30);
       }
       this.drawHud();
+      if (this.run) this.plate(this.clock(this.run.time), W / 2, 12);
       if (this.fade > 0) { g.fillStyle = 'rgba(0,0,0,' + Math.min(1, this.fade * 3) + ')'; g.fillRect(0, 0, W, H); }
       if (this.state === 'dialog') this.drawDialog();
       if (this.state === 'shop') this.drawShop();
@@ -1190,7 +1330,7 @@
         ['ARROWS/WASD  MOVE', 'SPACE/Z  JUMP    DOWN  DROP', 'X/J  STRIKE (WITH UP/DOWN TO AIM)', 'SHIFT/C  DASH', 'HOLD F  HEAL', 'Q/E  WEAPON   G  USE GADGET   R  SWAP GADGET'].forEach((l, i) => this.center(l, 56 + i * 10, '#d8d6e8'));
         const gap = Math.min(20, 300 / Math.max(1, this.save.tools.length));
         this.save.tools.forEach((id, i) => { const t = data.tools[id]; if (t) EF.drawSprite(g, data, t.sprite, W / 2 - (this.save.tools.length - 1) * gap / 2 + i * gap, 144); });
-        this.center(this.opt.playtest ? 'ESC: RESUME' : 'ESC: RESUME    X: TITLE', 160, '#a39fbc');
+        this.center(this.opt.playtest ? 'ESC: RESUME' : this.run ? 'ESC: RESUME    X: QUIT RUN' : 'ESC: RESUME    X: SAVE AND QUIT', 160, '#a39fbc');
       }
       if (this.state === 'dead') {
         g.fillStyle = 'rgba(0,0,0,' + clamp(1 - this.deadT / 1.5, 0, 0.9) + ')'; g.fillRect(0, 0, W, H);
@@ -1319,8 +1459,9 @@
       EF.text(g, m.title, (W - EF.textWidth(m.title, scale)) / 2, 34, '#ffe07a', scale);
       this.center(m.subtitle || '', 68, '#d8d6e8');
       EF.drawSprite(g, this.data, this.data.player.sprites.run, W / 2, 112, { frame: this.time * 10 });
-      const items = this.readSave() ? ['CONTINUE', 'NEW GAME'] : ['PRESS JUMP TO START'];
-      items.forEach((label, i) => this.center((items.length > 1 && i === this.menu ? '> ' : '') + label, 128 + i * 12, i === this.menu ? '#fff' : '#716b8f'));
+      ['PLAY', 'SPEEDRUN'].forEach((label, i) => this.center((i === this.menu ? '> ' : '') + label, 126 + i * 12, i === this.menu ? '#fff' : '#716b8f'));
+      const best = this.bestTime();
+      if (best) this.center('BEST RUN  ' + this.clock(best), 160, '#a39fbc');
     }
   }
   EF.Game = Game;

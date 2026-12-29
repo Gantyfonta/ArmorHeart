@@ -60,6 +60,10 @@
   let padHeld = {};
   const press = (a) => { game.input.pressed[a] = true; };
 
+  canvas.addEventListener('pointerdown', (e) => {
+    const r = canvas.getBoundingClientRect();
+    game.click((e.clientX - r.left) * EF.VIEW_W / r.width, (e.clientY - r.top) * EF.VIEW_H / r.height);
+  });
   addEventListener('keydown', (e) => {
     if (e.code === 'KeyM' && !e.repeat) EF.toggleMute();
     const acts = KEYS[e.code];

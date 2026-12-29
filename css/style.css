@@ -4,10 +4,8 @@ canvas { image-rendering: pixelated; }
 
 /* game page */
 body.play { display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
-#editlink { position: fixed; right: 8px; bottom: 6px; color: #716b8f; text-decoration: none; font-size: 11px; }
 #touch { display: none; }
 body.touch #touch { display: block; }
-body.touch #editlink { top: 6px; bottom: auto; }
 #touch button { position: fixed; width: 56px; height: 56px; border-radius: 10px; border: 2px solid #716b8f; background: rgba(46,42,71,.55); color: #fff; font: 11px monospace; touch-action: none; }
 .pad .l { left: 8px; bottom: 46px; } .pad .r { left: 128px; bottom: 46px; } .pad .u { left: 68px; bottom: 90px; } .pad .d { left: 68px; bottom: 8px; }
 .acts [data-act=jump] { right: 8px; bottom: 20px; } .acts [data-act=attack] { right: 72px; bottom: 46px; } .acts [data-act=dash] { right: 8px; bottom: 84px; }

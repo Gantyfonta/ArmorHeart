@@ -9,6 +9,10 @@ A small side-scrolling action RPG engine with a browser editor. Plain HTML and J
 
 It also runs locally by opening `index.html` directly.
 
+## Saves and speedruns
+**Play** opens three save slots, each kept in the player's browser. **Speedrun** starts a temporary run with a timer
+that never touches the slots. The clock stops when every boss placed in your levels has been beaten; only the best time is kept.
+
 ## Making your game
 1. Open `editor.html`. Changes autosave as a draft in your browser.
 2. Press **Playtest** (or **T** over a map to start at the cursor).
