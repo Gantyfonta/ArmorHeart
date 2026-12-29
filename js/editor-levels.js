@@ -2,8 +2,8 @@
 (function (EF) {
   'use strict';
   const ed = EF.editor, h = ed.h, T = EF.TILE;
-  const ui = { front: true, tool: 'brush', layer: 'tiles', tile: '#', entity: 'enemy', refs: {}, sel: -1, zoom: 2, grid: true };
-  const TOOLS = [['brush', 'Brush', 'KeyB'], ['rect', 'Rect', 'KeyR'], ['fill', 'Fill', 'KeyG'], ['erase', 'Erase', 'KeyE'], ['pick', 'Pick', 'KeyI'], ['entity', 'Objects', 'KeyV']];
+  const ui = { front: true, tool: 'brush', layer: 'tiles', tile: '#', entity: 'enemy', refs: {}, sel: -1, zoom: 2, grid: true, area: null, picking: false };
+  const TOOLS = [['brush', 'Brush', 'KeyB'], ['rect', 'Rect', 'KeyR'], ['fill', 'Fill', 'KeyG'], ['erase', 'Erase', 'KeyE'], ['pick', 'Pick', 'KeyI'], ['entity', 'Objects', 'KeyV'], ['select', 'Select', 'KeyQ']];
   const TYPES = ['enemy', 'npc', 'sign', 'pickup', 'bench', 'exit', 'spawn'];
   let hover = null;
 
@@ -34,6 +34,68 @@
       return (({ tool: d.tools, weapon: d.weapons, item: d.items }[kind] || {})[id] || {}).sprite;
     }
     return null;
+  }
+
+  /* ---------- tiles bound to enemies ---------- */
+  const binds = () => level().binds || [];
+  const filled = (layer, x, y) => { const c = (level()[layer][y] || '')[x]; return !!c && c !== '.'; };
+  const bindAt = (x, y) => binds().find((b) => b.x === x && b.y === y && b.layer === ui.layer);
+  const enemyByUid = (uid) => level().entities.find((e) => e.type === 'enemy' && e.uid === uid);
+  function areaCells() {
+    const a = ui.area, out = [];
+    if (!a) return out;
+    for (let y = a.y0; y <= a.y1; y++) for (let x = a.x0; x <= a.x1; x++) if (filled(ui.layer, x, y)) out.push({ x, y });
+    return out;
+  }
+  /* Forget bindings whose tile or enemy is gone. */
+  function prune() {
+    const L = level();
+    if (!L.binds) return;
+    const keep = L.binds.filter((b) => filled(b.layer, b.x, b.y) && enemyByUid(b.enemy));
+    if (keep.length !== L.binds.length) { L.binds = keep; ed.changed(); }
+  }
+  function unbind(cells) {
+    level().binds = binds().filter((b) => b.layer !== ui.layer || !cells.some((c) => c.x === b.x && c.y === b.y));
+  }
+  function bindTo(enemy) {
+    const cells = areaCells();
+    ed.edit(() => {
+      enemy.uid = enemy.uid || 'e' + Math.random().toString(36).slice(2, 9);
+      unbind(cells);
+      level().binds = binds().concat(cells.map((c) => ({ x: c.x, y: c.y, layer: ui.layer, enemy: enemy.uid })));
+      ui.picking = false;
+    });
+  }
+  function tileForm() {
+    const cells = areaCells();
+    if (!cells.length) return h('p', { class: 'hint' }, 'Click a tile, or drag over several, to bind them to an enemy. It selects from the layer chosen on the left.');
+    const bound = cells.map((c) => bindAt(c.x, c.y)).filter(Boolean);
+    const who = [...new Set(bound.map((b) => b.enemy))].map((uid) => {
+      const e = enemyByUid(uid);
+      return e ? ((ed.data.enemies[e.ref] || {}).name || e.ref) + ' at ' + e.x + ', ' + e.y : '';
+    }).filter(Boolean);
+    const one = cells.length === 1 && (ed.data.tiles.find((t) => t.char === level()[ui.layer][cells[0].y][cells[0].x]) || {}).name;
+    return h('div', {},
+      h('h3', {}, one ? 'Selected tile: ' + one : 'Selected: ' + cells.length + ' tiles'),
+      h('label', { style: 'display:block' }, h('input', { type: 'checkbox', id: 'isbound', checked: ui.picking || bound.length > 0, onchange: (ev) => {
+        if (ev.target.checked) { ui.picking = true; ed.render(); } else ed.edit(() => { unbind(cells); ui.picking = false; });
+      } }), ' Is binded (breaks when an enemy dies)'),
+      ui.picking ? h('p', { class: 'hint', style: 'color:#ffe07a' }, 'Now click an enemy on the map.') : null,
+      who.length ? h('p', { class: 'hint' }, 'Bound to: ' + who.join('; ') + (bound.length < cells.length ? ' (' + bound.length + ' of ' + cells.length + ' tiles)' : '')) : null,
+      who.length && !ui.picking ? ed.button('Choose enemy', () => { ui.picking = true; ed.render(); }) : null);
+  }
+  function drawBinds(g) {
+    const box = (x, y, w, h2, color) => { g.strokeStyle = color; g.lineWidth = 1; g.strokeRect(x * T + 0.5, y * T + 0.5, w * T - 1, h2 * T - 1); };
+    for (const b of binds()) box(b.x, b.y, 1, 1, '#f2a14a');
+    const a = ui.area;
+    if (ui.tool !== 'select' || !a) return;
+    box(a.x0, a.y0, a.x1 - a.x0 + 1, a.y1 - a.y0 + 1, '#ffe07a');
+    for (const c of areaCells()) {
+      const b = bindAt(c.x, c.y), e = b && enemyByUid(b.enemy);
+      if (!e) continue;
+      g.strokeStyle = '#f2a14a'; g.beginPath(); g.moveTo(c.x * T + 8, c.y * T + 8); g.lineTo(e.x * T + 8, e.y * T + 8); g.stroke();
+      box(e.x, e.y, 1, 1, '#f2a14a');
+    }
   }
 
   function draw(canvas) {
@@ -77,6 +139,7 @@
       for (let x = 320; x < L.width * T; x += 320) g.fillRect(x, 0, 1, L.height * T);
       for (let y = 180; y < L.height * T; y += 180) g.fillRect(0, y, L.width * T, 1);
     }
+    drawBinds(g);
     if (hover) {
       g.strokeStyle = '#fff'; g.lineWidth = 1;
       const a = hover.from || hover;
@@ -127,6 +190,17 @@
     canvas.addEventListener('pointerdown', (ev) => {
       const c = cell(ev), erase = ev.button === 2 || ui.tool === 'erase';
       canvas.setPointerCapture(ev.pointerId);
+      if (ui.tool === 'select') {
+        if (ui.picking) {
+          const e = level().entities.slice().reverse().find((o) => o.type === 'enemy' && o.x === c.x && o.y === c.y);
+          if (e) bindTo(e); else ed.status('Click an enemy to bind to (or untick the box)', true);
+          return;
+        }
+        drag = { kind: 'select', from: c };
+        ui.area = { x0: c.x, y0: c.y, x1: c.x, y1: c.y };
+        draw(canvas);
+        return;
+      }
       if (ui.tool === 'pick' && !erase) {
         const ch = level()[ui.layer][c.y][c.x];
         if (ch !== '.') { ui.tile = ch; ui.tool = 'brush'; ed.render(); }
@@ -157,6 +231,9 @@
         const n = Math.max(Math.abs(c.x - drag.last.x), Math.abs(c.y - drag.last.y), 1);
         for (let i = 1; i <= n; i++) setCell(Math.round(drag.last.x + (c.x - drag.last.x) * i / n), Math.round(drag.last.y + (c.y - drag.last.y) * i / n), drag.ch);
         drag.last = c; ed.changed();
+      } else if (drag && drag.kind === 'select') {
+        const a = drag.from;
+        ui.area = { x0: Math.min(a.x, c.x), y0: Math.min(a.y, c.y), x1: Math.max(a.x, c.x), y1: Math.max(a.y, c.y) };
       } else if (drag && drag.kind === 'rect') hover.from = drag.from;
       else if (drag && drag.kind === 'entity' && level().entities[ui.sel]) {
         const e = level().entities[ui.sel];
@@ -172,9 +249,10 @@
         for (let y = Math.min(a.y, c.y); y <= Math.max(a.y, c.y); y++) for (let x = Math.min(a.x, c.x); x <= Math.max(a.x, c.x); x++) setCell(x, y, drag.ch);
         ed.changed();
       }
-      const wasEntity = drag && drag.kind === 'entity';
+      const rerender = drag && (drag.kind === 'entity' || drag.kind === 'select');
+      if (drag && (drag.kind === 'paint' || drag.kind === 'rect')) prune();
       drag = null; hover = null;
-      if (wasEntity) ed.render(); else draw(canvas);
+      if (rerender) ed.render(); else draw(canvas);
     });
     canvas.addEventListener('pointerleave', () => { if (!drag) { hover = null; draw(canvas); } });
   }
@@ -238,6 +316,11 @@
     if (e.type === 'enemy' && (ed.data.enemies[e.ref] || {}).behavior === 'boss') {
       out.push(ed.field('Defeat message for this boss only (optional)', h('textarea', { rows: 5, value: e.defeatText || '', onchange: (ev) => set('defeatText', ev.target.value.trim()) })));
     }
+    if (e.type === 'enemy') {
+      out.push(ed.field('One-time drop from this enemy only', ed.select([['', '(none)'], ...ed.giveOptions(e.onceGive)], e.onceGive || '', (v) => set('onceGive', v))));
+      const n = binds().filter((b) => b.enemy === e.uid).length;
+      if (n) out.push(h('p', { class: 'hint' }, n + ' bound tile' + (n > 1 ? 's break' : ' breaks') + ' when it dies.'));
+    }
     if (e.type === 'pickup') out.push(ed.field('Gives', ed.select(ed.giveOptions(e.give), e.give, (v) => { ui.refs.pickup = v; set('give', v); })));
     if (e.type === 'spawn') out.push(ed.field('Point name', h('input', { value: e.name, onchange: (ev) => set('name', ev.target.value.trim() || e.name) })));
     if (e.type === 'exit') {
@@ -263,11 +346,12 @@
     if (!ed.data.tiles.some((t) => t.char === ui.tile)) ui.tile = (ed.data.tiles[0] || {}).char || '.';
     const canvas = h('canvas', { id: 'map', width: Math.floor(L.width * T * ui.zoom * detail(L)), height: Math.floor(L.height * T * ui.zoom * detail(L)),
       style: 'width:' + L.width * T * ui.zoom + 'px;height:' + L.height * T * ui.zoom + 'px;image-rendering:pixelated' });
-    const pick = (k, v) => { ui[k] = v; ed.render(); };
+    prune();
+    const pick = (k, v) => { if (k === 'tool' || k === 'layer') { ui.area = null; ui.picking = false; } ui[k] = v; ed.render(); };
     const left = h('aside', {},
       h('h3', {}, 'Level'),
       h('div', { class: 'list levels' }, ed.names('levels').map(([id, name], i) =>
-        ed.button((i + 1) + '. ' + name, () => { ed.levelId = id; ui.sel = -1; ed.render(); }, id === ed.levelId, 'id: ' + id))),
+        ed.button((i + 1) + '. ' + name, () => { ed.levelId = id; ui.sel = -1; ui.area = null; ui.picking = false; ed.render(); }, id === ed.levelId, 'id: ' + id))),
       h('div', { class: 'row', style: 'margin-top:4px' }, ed.button('\u25B2 Up', () => moveLevel(-1)), ed.button('\u25BC Down', () => moveLevel(1)), ed.button('Rename', renameLevel)),
       h('div', { class: 'row', style: 'margin-top:6px' }, ed.button('New', () => addLevel(false)), ed.button('Copy', () => addLevel(true)), ed.button('Delete', deleteLevel)),
       h('h3', {}, 'Tool'),
@@ -291,7 +375,7 @@
       ed.field('Dark (needs light)', h('input', { type: 'checkbox', checked: !!L.dark, onchange: (e) => set('dark', e.target.checked) })),
       ed.field('Width (tiles)', h('input', { type: 'number', value: L.width, onchange: (e) => resize(+e.target.value, L.height) })),
       ed.field('Height (tiles)', h('input', { type: 'number', value: L.height, onchange: (e) => resize(L.width, +e.target.value) })),
-      entityForm());
+      ui.tool === 'select' ? tileForm() : entityForm());
 
     main.append(left, h('section', { class: 'stage' }, canvas), right);
     wire(canvas);

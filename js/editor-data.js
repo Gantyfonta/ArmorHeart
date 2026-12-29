@@ -15,7 +15,7 @@
         ['move', 'Kind', 'choice', [['ground', 'Ground'], ['fly', 'Flying'], ['still', 'Stationary']]], ['gravity', 'Affected by gravity', 'bool'],
         ['pattern', 'Movement', 'choice', [['patrol', 'Patrol'], ['chase', 'Chase the player'], ['keep', 'Keep its distance'], ['flee', 'Run away'], ['wander', 'Wander'], ['none', 'Hold position']]], ['hp', 'Health', 'num'], ['damage', 'Contact damage (hearts)', 'num'],
         ['speed', 'Move speed', 'num'], ['coins', 'Coins dropped', 'num'], ['w', 'Hitbox width', 'num'], ['h', 'Hitbox height', 'num'], ['sight', 'Sight range (pixels)', 'num'],
-        ['jump', 'Jump strength (hopper, boss)', 'num'], ['fireDelay', 'Seconds between actions', 'num'], ['shotSpeed', 'Projectile speed', 'num'], ['weight', 'Knockback taken (0 to 1)', 'num'], ['drop', 'Also drops', 'reward'], ['dropChance', 'Drop chance (%)', 'num'], ['reward', 'Boss reward', 'reward'], ['defeatText', 'Boss defeat message (blank line = new page; empty = default on Game tab)', 'pages'], ['music', 'Boss music', 'music'], ['movement', 'Boss: moves between attacks by', 'choice', [['walk', 'Walking'], ['float', 'Flying'], ['still', 'Standing still']]],
+        ['jump', 'Jump strength (hopper, boss)', 'num'], ['fireDelay', 'Seconds between actions', 'num'], ['shotSpeed', 'Projectile speed', 'num'], ['weight', 'Knockback taken (0 to 1)', 'num'], ['drop', 'Also drops', 'reward'], ['dropChance', 'Drop chance (%)', 'num'], ['dropOnce', 'Drops that item only once (per placed enemy)', 'bool'], ['reward', 'Boss reward', 'reward'], ['defeatText', 'Boss defeat message (blank line = new page; empty = default on Game tab)', 'pages'], ['music', 'Boss music', 'music'], ['movement', 'Boss: moves between attacks by', 'choice', [['walk', 'Walking'], ['float', 'Flying'], ['still', 'Standing still']]],
         ['order', 'Attack order', 'choice', [['random', 'Random (by weight)'], ['sequence', 'In list order']]], ['phaseAt', 'Boss: second phase below this % health', 'num'],
         ['rage', 'Boss: speed-up in second phase (1 = none)', 'num'], ['attacks', 'Attacks', 'attacks'], ['sound', 'Death sound', 'sfx']] },
     Weapons: { coll: 'weapons', fresh: { name: 'New weapon', sprite: 'sword', type: 'melee', damage: 5, reach: 22, size: 16, cooldown: 0.35, knockback: 120, cost: 0, speed: 200, color: '6' },
@@ -129,11 +129,27 @@
     if (type === 'color') return h('div', { class: 'swatches' }, ed.data.palette.map((c, i) => h('button', { type: 'button', style: 'background:' + c, class: v === EF.CHARS[i] ? 'on' : '', onclick: () => set(EF.CHARS[i]) })));
     if (type === 'shop') {
       const list = v || [];
+      const tick = (item, key, label) => h('label', {}, h('input', { type: 'checkbox', checked: !!item[key], onchange: (e) => ed.edit(() => { item[key] = e.target.checked; }) }), ' ' + label);
+      const amount = (item, key, title) => h('input', { type: 'number', min: 0, style: 'width:70px', value: item[key] || 0, title, onchange: (e) => ed.edit(() => { item[key] = Math.max(0, +e.target.value || 0); }) });
       return h('div', {},
-        list.map((item, i) => h('div', { class: 'row' },
-          ed.select(ed.giveOptions(item.give), item.give, (val) => ed.edit(() => { item.give = val; })),
-          h('input', { type: 'number', style: 'width:70px', value: item.price, title: 'price', onchange: (e) => ed.edit(() => { item.price = Math.max(0, +e.target.value || 0); }) }),
-          ed.button('x', () => ed.edit(() => { list.splice(i, 1); })))),
+        list.map((item, i) => {
+          const [kind, id] = String(item.give).split(':');
+          const box = kind === 'item' && (ed.data.items[id] || {}).effect === 'lootbox'; // always repeatable
+          const tool = kind === 'tool' && ed.data.tools[id];
+          const single = kind === 'weapon' || (tool && ![tool.ability, tool.ability2].includes('key'));
+          return h('div', { class: 'card' },
+            h('div', { class: 'row' },
+              ed.select(ed.giveOptions(item.give), item.give, (val) => ed.edit(() => { item.give = val; })),
+              amount(item, 'price', 'price'),
+              ed.button('x', () => ed.edit(() => { list.splice(i, 1); }))),
+            h('div', { class: 'row' },
+              box ? h('span', { class: 'hint' }, 'Loot boxes can always be bought again')
+                : single ? h('span', { class: 'hint' }, 'Sells once: the player can only own one')
+                  : tick(item, 'repeat', 'Can buy many times'),
+              box || (item.repeat && !single) ? tick(item, 'rises', 'Price rises') : null),
+            (box || (item.repeat && !single)) && item.rises ? h('div', { class: 'row' }, h('span', {}, 'Each purchase adds'), amount(item, 'step', 'increase'),
+              ed.select([['coins', 'coins'], ['percent', '% (compounds)']], item.stepType || 'coins', (val) => ed.edit(() => { item.stepType = val; }))) : null);
+        }),
         ed.button('+ Item', () => ed.edit(() => { obj[key] = list.concat({ give: 'heart', price: 20 }); })));
     }
     return h('span', {}, String(v));

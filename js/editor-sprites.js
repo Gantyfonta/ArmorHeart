@@ -81,6 +81,101 @@
     button.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ui.frame = from; ed.render(); } });
   }
 
+  /* ---------- import and export ---------- */
+  function download(name, blob) {
+    const a = h('a', { href: URL.createObjectURL(blob), download: name });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  /* The frames side by side at true size, ready for any paint program. */
+  function exportPng() {
+    const s = sprite(), c = h('canvas', { width: s.w * s.frames.length, height: s.h }), g = c.getContext('2d');
+    s.frames.forEach((_, i) => g.drawImage(EF.frameCanvas(ed.data, ui.id, i), i * s.w, 0));
+    c.toBlob((blob) => download(ui.id + '.png', blob));
+  }
+  /* A sprite file carries its own colours, so it can move between projects. */
+  function exportFile(ids, name) {
+    const colors = [], sprites = {};
+    const code = (ch) => {
+      if (ch === '.') return '.';
+      const hex = ed.data.palette[EF.CHARS.indexOf(ch)] || '#ff00ff';
+      let i = colors.indexOf(hex);
+      if (i < 0) i = colors.push(hex) - 1;
+      return EF.CHARS[i];
+    };
+    for (const id of ids) {
+      const s = ed.data.sprites[id];
+      sprites[id] = { w: s.w, h: s.h, frames: s.frames.map((f) => f.map((row) => row.split('').map(code).join(''))) };
+    }
+    download(name + '.sprites.json', new Blob([JSON.stringify({ format: 'emberforge-sprites', colors, sprites })], { type: 'application/json' }));
+  }
+  function paletteChar(hex) {
+    const value = hex.toLowerCase(), pal = ed.data.palette;
+    let i = pal.findIndex((c) => c.toLowerCase() === value);
+    if (i < 0) i = pal.push(value) - 1;
+    return EF.CHARS[i] || '.';
+  }
+  async function readPng(file) {
+    const img = await createImageBitmap(file, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+    const guess = img.width % img.height === 0 ? img.height : img.width;
+    const answer = prompt(file.name + ' is ' + img.width + ' x ' + img.height + '.\nWidth of one animation frame? (frames sit side by side)', guess);
+    if (answer === null) return {};
+    const w = Math.round(+answer), hgt = img.height;
+    if (!(w > 0) || img.width % w !== 0) throw new Error('the image width does not divide into frames ' + answer + ' wide');
+    if (w > 1024 || hgt > 1024) throw new Error('frames can be at most 1024 x 1024');
+    const c = h('canvas', { width: img.width, height: hgt }), g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    const px = g.getImageData(0, 0, img.width, hgt).data;
+    const hex = (i) => '#' + [0, 1, 2].map((k) => px[i + k].toString(16).padStart(2, '0')).join('');
+    const seen = new Set();
+    for (let i = 0; i < px.length; i += 4) if (px[i + 3] >= 128) seen.add(hex(i));
+    if (seen.size > 256 && !confirm(file.name + ' uses ' + seen.size + ' colours, which will all join your palette. Pixel art usually has far fewer. Import anyway?')) return {};
+    const frames = [];
+    for (let f = 0; f < img.width / w; f++) frames.push({ w, hgt, x: f * w });
+    const id = file.name.replace(/\.[^.]*$/, '').toLowerCase().replace(/[^a-z0-9_]+/g, '_') || 'imported';
+    return { [id]: () => ({ w, h: hgt, frames: frames.map((fr) => Array.from({ length: hgt }, (_, y) =>
+      Array.from({ length: w }, (_, x) => { const i = (y * img.width + fr.x + x) * 4; return px[i + 3] < 128 ? '.' : paletteChar(hex(i)); }).join(''))) }) };
+  }
+  async function readSpriteFile(file) {
+    const d = JSON.parse(await file.text());
+    if (d.format !== 'emberforge-sprites') throw new Error('this is not a sprite file');
+    const out = {};
+    for (const [id, s] of Object.entries(d.sprites)) {
+      const ok = /^[a-z0-9_]+$/.test(id) && s.w > 0 && s.w <= 1024 && s.h > 0 && s.h <= 1024 && s.frames && s.frames.length;
+      if (!ok) throw new Error('the sprite "' + id + '" is damaged');
+      out[id] = () => ({ w: s.w, h: s.h, frames: s.frames.map((f) => Array.from({ length: s.h }, (_, y) =>
+        Array.from({ length: s.w }, (_, x) => { const ch = (f[y] || '')[x]; const hex = d.colors[EF.CHARS.indexOf(ch)]; return ch && ch !== '.' && /^#[0-9a-f]{3,8}$/i.test(hex) ? paletteChar(hex) : '.'; }).join(''))) });
+    }
+    return out;
+  }
+  async function importFiles(files) {
+    for (const file of files) {
+      try {
+        const found = /\.json$/i.test(file.name) ? await readSpriteFile(file) : await readPng(file);
+        const ids = Object.keys(found);
+        if (!ids.length) continue;
+        const taken = ids.filter((id) => ed.data.sprites[id]);
+        const replace = taken.length > 0 && confirm('Already in your project: ' + taken.slice(0, 8).join(', ') + (taken.length > 8 ? '...' : '') +
+          '\n\nOK replaces them. Cancel keeps both, naming the new ones _2.');
+        ed.edit(() => {
+          for (const id of ids) {
+            let name = id, n = 2;
+            while (!replace && ed.data.sprites[name]) name = id + '_' + n++;
+            ed.data.sprites[name] = found[id]();
+            ui.id = name; ui.frame = 0;
+          }
+        });
+        ed.status('Imported ' + ids.length + ' sprite' + (ids.length > 1 ? 's' : ''));
+      } catch (e) { alert('Could not import ' + file.name + ': ' + e.message); }
+    }
+  }
+  function pickFiles() {
+    const input = h('input', { type: 'file', id: 'spritefile', accept: '.png,.json,image/png,application/json', multiple: true, style: 'display:none',
+      onchange: () => { importFiles(Array.from(input.files)); input.remove(); } });
+    document.body.append(input);
+    input.click();
+  }
+
   ed.openSprite = (id) => { ui.id = id; ui.frame = 0; ed.tab = 'Sprites'; ed.render(); };
 
   ed.tabs.push({ name: 'Sprites', render(main) {
@@ -138,6 +233,10 @@
 
     const list = h('aside', {},
       h('div', { class: 'row' }, ed.button('New', () => add(false)), ed.button('Copy', () => add(true)), ed.button('Delete', remove)),
+      h('div', { class: 'row', style: 'margin-top:6px' }, ed.button('Import sprites', pickFiles, false, 'PNG images or sprite files')),
+      h('div', { class: 'row', style: 'margin-top:4px' }, ed.button('Export PNG', exportPng, false, 'This sprite, frames side by side'),
+        ed.button('Export file', () => exportFile([ui.id], ui.id), false, 'This sprite with its colours'),
+        ed.button('Export all', () => exportFile(Object.keys(ed.data.sprites), 'all'), false, 'Every sprite in one file')),
       h('div', { class: 'list' }, Object.keys(d.sprites).map((id) => ed.button([ed.thumb(id), id], () => { ui.id = id; ui.frame = 0; ed.render(); }, id === ui.id))));
 
     const frames = h('div', { class: 'frames' }, s.frames.map((_, i) => {

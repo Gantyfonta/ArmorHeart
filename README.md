@@ -13,6 +13,11 @@ It also runs locally by opening `index.html` directly.
 **Play** opens three save slots, each kept in the player's browser. **Speedrun** starts a temporary run with a timer
 that never touches the slots. The clock stops when every boss placed in your levels has been beaten; only the best time is kept.
 
+## Extras
+- **Bound tiles:** on a level, choose **Select**, click or drag over tiles, tick **Is binded**, then click an enemy. They break when it dies.
+- **One-time drops:** tick it on the enemy type, or give one placed enemy its own drop in the level editor.
+- **Sprites:** import PNGs or sprite files, and export them, from the Sprites tab.
+
 ## Making your game
 1. Open `editor.html`. Changes autosave as a draft in your browser.
 2. Press **Playtest** (or **T** over a map to start at the cursor).

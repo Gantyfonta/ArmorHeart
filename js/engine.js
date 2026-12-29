@@ -8,6 +8,8 @@
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const approach = (v, t, d) => (v < t ? Math.min(v + d, t) : Math.max(v - d, t));
 
+  const GHOST_HZ = 20;
+
   class Game {
     constructor(data, canvas, options) {
       this.data = data;
@@ -41,7 +43,7 @@
     freshSave() {
       const p = this.data.player;
       return { tools: (p.tools || []).slice(), weapons: this.data.weapons[p.weapon] ? [p.weapon] : [], weapon: 0,
-        coins: p.coins || 0, hearts: p.hearts, items: {}, answered: {}, keys: {}, kills: {}, playTime: 0, gadget: 0, damage: 0, speedUp: 0, jumpUp: 0, taken: {}, broken: {}, bosses: {}, bench: null, shade: null };
+        coins: p.coins || 0, hearts: p.hearts, items: {}, answered: {}, keys: {}, kills: {}, playTime: 0, gadget: 0, damage: 0, speedUp: 0, jumpUp: 0, taken: {}, broken: {}, bosses: {}, once: {}, bought: {}, bench: null, shade: null };
     }
     slotKey(n) { return this.saveKey + '.slot' + (n + 1); }
     readSave(n) {
@@ -99,7 +101,7 @@
       this.W = level.width; this.H = level.height;
       this.tiles = level.tiles.map((r) => r.split(''));
       const broken = this.save.broken[id] || [];
-      for (const k of broken) { const [x, y] = k.split(',').map(Number); if (this.tiles[y]) this.tiles[y][x] = '.'; }
+      for (const k of broken) { const [x, y, layer] = k.split(','); if (!layer && this.tiles[+y]) this.tiles[+y][+x] = '.'; }
       this.bombs = []; this.crumbling = {}; this.zones = []; this.mines = []; this.temp = [];
       this.enemies = []; this.shots = []; this.pickups = []; this.props = []; this.exits = []; this.particles = [];
       let spawn = null, anySpawn = null;
@@ -116,6 +118,7 @@
           this.props.push(prop);
         }
       });
+      this.loadBinds(id, level);
       const s = this.save.shade;
       if (s && s.level === id) this.enemies.push({ shade: true, def: { sprite: 'shade', damage: 0, behavior: 'shade', coins: 0 }, x: s.x, y: s.y, w: 12, h: 14, vx: 0, vy: 0, hp: 5, face: 1, t: 0, flash: 0 });
       this.dialogQueue = []; this.lootQueue = [];
@@ -131,11 +134,44 @@
       this.centerCamera(true);
     }
 
+    /* Tiles bound to an enemy break for good when it dies. */
+    loadBinds(id, level) {
+      const copy = (rows) => rows && rows.map((r) => r.split(''));
+      this.backRows = copy(level.back); this.frontRows = copy(level.front);
+      this.binds = [];
+      const broken = this.save.broken[id] || [];
+      for (const b of level.binds || []) {
+        const i = level.entities.findIndex((e) => e.type === 'enemy' && e.uid === b.enemy);
+        if (i < 0) continue;
+        const bind = { x: b.x, y: b.y, layer: b.layer || 'tiles' };
+        if (broken.includes(this.bindKey(bind))) { this.clearCell(bind); continue; }
+        bind.e = this.enemies.find((e) => e.key === id + ':' + i);
+        if (bind.e) this.binds.push(bind);
+        else if (this.save.bosses[id + ':' + i]) this.clearCell(bind); // that boss is already beaten
+      }
+    }
+    bindKey(b) { return b.x + ',' + b.y + (b.layer === 'tiles' ? '' : ',' + b.layer); }
+    clearCell(b) {
+      const rows = b.layer === 'back' ? this.backRows : b.layer === 'front' ? this.frontRows : this.tiles;
+      if (!rows || !rows[b.y] || !rows[b.y][b.x] || rows[b.y][b.x] === '.') return false;
+      rows[b.y][b.x] = '.';
+      return true;
+    }
+    checkBinds() {
+      if (!this.binds || !this.binds.some((b) => b.e.dead)) return;
+      for (const b of this.binds) {
+        if (!b.e.dead || !this.clearCell(b)) continue;
+        (this.save.broken[this.levelId] = this.save.broken[this.levelId] || []).push(this.bindKey(b));
+        this.spark(b.x * T + 8, b.y * T + 8, '#716b8f', 14, 110); this.shake = 5; EF.sfx('break');
+      }
+      this.binds = this.binds.filter((b) => !b.e.dead);
+    }
+
     addEnemy(ref, x, y, key, placed) {
       const def = this.data.enemies[ref];
       if (!def) return;
       if (def.behavior === 'boss' && this.save.bosses[key]) return;
-      this.enemies.push({ def, key, defeatText: (placed || {}).defeatText, x: x - def.w / 2, y: y - def.h, w: def.w, h: def.h, vx: 0, vy: 0,
+      this.enemies.push({ def, key, defeatText: (placed || {}).defeatText, onceGive: (placed || {}).onceGive, x: x - def.w / 2, y: y - def.h, w: def.w, h: def.h, vx: 0, vy: 0,
         hp: def.hp, face: -1, t: Math.random() * 2, flash: 0, ground: false, mode: 'idle', home: { x, y } });
     }
 
@@ -305,9 +341,10 @@
       if (this.run && this.run.done && this.state === 'play') this.finishRun();
       if (this.state === 'title') this.updateTitle();
       else if (this.state === 'slots') this.updateSlots();
-      else if (this.state === 'finished' && this.time - this.doneAt > 1) {
-        if (pr.jump || pr.start) this.startSpeedrun();
-        else if (pr.pause || pr.attack || pr.dash) this.toTitle();
+      else if (this.state === 'finished') {
+        const ready = this.time - this.doneAt > 1;
+        if (ready && (pr.jump || pr.start)) this.startSpeedrun();
+        else if (ready && (pr.pause || pr.attack || pr.dash)) this.toTitle();
             } else if (this.state === 'dialog') this.updateDialog(dt);
       else if (this.state === 'shop') this.updateShop();
       else if (this.state === 'ask') this.updateAsk();
@@ -319,6 +356,8 @@
         this.deadT -= dt; this.updateParticles(dt);
         if (this.deadT <= 0) this.respawn();
       } else this.updatePlay(dt);
+      if (!['title', 'slots', 'finished'].includes(this.state)) this.checkBinds();
+      this.recordGhost();
       inp.pressed = {};
     }
 
@@ -352,8 +391,50 @@
       this.writeSave(); // claim the slot straight away
     }
     startSpeedrun() {
-      this.run = { time: 0, done: false };
+      this.run = { time: 0, done: false, ghost: this.readGhost(), track: { levels: [], sprites: [], s: [] } };
       this.newGame();
+    }
+    readGhost() {
+      try { const g = JSON.parse(localStorage.getItem(this.saveKey + '.ghost')); return g && g.s ? g : null; } catch (e) { return null; }
+    }
+    /* Which sprite and frame the hero is showing right now. */
+    heroPose() {
+      const p = this.player, spr = this.data.player.sprites;
+      let id = spr.idle, frame = this.time * 2;
+      if (p.healing > 0) id = spr.heal;
+      else if (p.dash > 0) id = spr.dash;
+      else if (p.attack > 0) id = spr.attack;
+      else if (p.wall && p.vy > 0) id = spr.wall;
+      else if (!p.ground) id = p.vy < 0 ? spr.jump : spr.fall;
+      else if (Math.abs(p.vx) > 10) { id = spr.run; frame = p.anim; }
+      return { id, frame };
+    }
+    /* 20 samples per second of clock time: level, x, y, sprite, frame, facing. */
+    recordGhost() {
+      const r = this.run;
+      if (!r || this.state === 'title' || this.state === 'finished') return;
+      const t = r.track, p = this.player, have = t.s.length / 6;
+      const want = Math.floor(r.time * GHOST_HZ) + 1;
+      if (have >= want) return;
+      const index = (list, v) => { const i = list.indexOf(v); return i < 0 ? list.push(v) - 1 : i; };
+      const pose = this.heroPose();
+      const row = [index(t.levels, this.levelId), Math.round(p.x + p.w / 2), Math.round(p.y + p.h), index(t.sprites, pose.id), Math.floor(pose.frame) % 64, p.face];
+      for (let i = have; i < want; i++) t.s.push(...row);
+    }
+    drawGhost(cx, cy) {
+      const g = this.run && this.run.ghost;
+      if (!g) return;
+      const at = this.run.time * GHOST_HZ, i = Math.floor(at) * 6;
+      if (i >= g.s.length) return; // the ghost has finished
+      const [level, x, y, sprite, frame, face] = g.s.slice(i, i + 6);
+      if (g.levels[level] !== this.levelId) return;
+      let gx = x, gy = y;
+      if (g.s[i + 6] === level && Math.hypot(g.s[i + 7] - x, g.s[i + 8] - y) < 40) { // smooth between samples
+        gx += (g.s[i + 7] - x) * (at % 1); gy += (g.s[i + 8] - y) * (at % 1);
+      }
+      this.g.globalAlpha = 0.45;
+      EF.drawSprite(this.g, this.data, g.sprites[sprite], gx - cx, gy - cy, { frame, flip: face < 0, tint: '#a8ecf2' });
+      this.g.globalAlpha = 1;
     }
     allBossesDown() {
       let total = 0;
@@ -370,6 +451,11 @@
       const key = this.saveKey + '.best', best = this.bestTime();
       this.run.record = !best || this.run.time < best;
       if (this.run.record) try { localStorage.setItem(key, String(this.run.time)); } catch (e) { /* storage unavailable */ }
+      // the ghost is the fastest run that has a recording
+      const ghost = this.run.ghost;
+      if (!ghost || this.run.time < ghost.time) {
+        try { localStorage.setItem(this.saveKey + '.ghost', JSON.stringify(Object.assign({ time: this.run.time }, this.run.track))); } catch (e) { /* storage full */ }
+      }
       this.state = 'finished'; this.doneAt = this.time;
     }
     bestTime() { try { return Number(localStorage.getItem(this.saveKey + '.best')) || 0; } catch (e) { return 0; } }
@@ -848,9 +934,12 @@
         const value = i === 29 ? coins - 29 : 1;
         this.pickups.push({ x: cx - 3, y: cy - 3, w: 6, h: 6, vx: (Math.random() - 0.5) * 120, vy: -80 - Math.random() * 120, give: 'coins:' + value, wait: 0.35 });
       }
-      if (share && e.def.drop && Math.random() * 100 < (Number(e.def.dropChance) || 100) * share) {
-        this.pickups.push({ x: cx - 3, y: cy - 3, w: 6, h: 6, vx: 0, vy: -150, give: e.def.drop, wait: 0.35 });
-      }
+      /* A one-time drop counts as used only once it is picked up, so it cannot be lost. */
+      const drop = (give, once) => this.pickups.push({ x: cx - 3, y: cy - 3, w: 6, h: 6, vx: 0, vy: -150, give, once, wait: 0.35 });
+      const once = e.def.dropOnce && e.key ? 'type:' + e.key : null;
+      const luck = once ? 1 : share;
+      if (share >= 0 && luck && e.def.drop && !(once && this.save.once[once]) && Math.random() * 100 < (Number(e.def.dropChance) || 100) * luck) drop(e.def.drop, once);
+      if (e.onceGive && e.key && !this.save.once['placed:' + e.key]) drop(e.onceGive, 'placed:' + e.key);
       if (e.def.behavior === 'boss') {
         this.save.bosses[e.key] = true; this.boss = null; this.shake = 10; this.shots = []; this.zones = [];
         for (const o of this.enemies) if (o.summonedBy === e) o.dead = true;
@@ -1073,6 +1162,7 @@
         if (overlap(p, it)) {
           it.taken = true;
           if (it.key) this.save.taken[it.key] = true;
+          if (it.once) this.save.once[it.once] = true;
           this.give(it.give);
           if (this.state !== 'play') break;
         }
@@ -1154,21 +1244,31 @@
         if (s.sel === list.length) { this.state = 'play'; this.player.buffer = 0; return; }
         const item = list[s.sel];
         if (this.soldOut(item, s.sel)) return;
-        if (this.save.coins < item.price) { EF.sfx('hit'); this.toast('Not enough coins'); this.toastT = 1.6; return; }
-        this.save.coins -= item.price;
+        const price = this.priceOf(item, s.sel), key = this.shopKey(item, s.sel);
+        if (this.save.coins < price) { EF.sfx('hit'); this.toast('Not enough coins'); this.toastT = 1.6; return; }
+        this.save.coins -= price;
         const [kind, id] = item.give.split(':');
+        this.save.bought[key] = (this.save.bought[key] || 0) + 1;
         if (kind === 'item' && (this.data.items[id] || {}).effect === 'lootbox') { this.openLoot(id); return; } // buy as many as you like
-        this.save.taken[this.shopKey(item, s.sel)] = true;
+        if (!item.repeat) this.save.taken[key] = true;
         this.give(item.give, true);
         this.writeSave();
       }
     }
     shopKey(item, i) { return 'shop:' + this.shop.npc.name + ':' + i + ':' + item.give; }
+    /* Repeat purchases can cost more each time, by a flat amount or a percentage. */
+    priceOf(item, i) {
+      const base = Number(item.price) || 0, [kind, id] = item.give.split(':');
+      const repeats = item.repeat || (kind === 'item' && (this.data.items[id] || {}).effect === 'lootbox');
+      const n = this.save.bought[this.shopKey(item, i)] || 0, step = Number(item.step) || 0;
+      if (!repeats || !item.rises || !n) return base;
+      return Math.min(999999, Math.round(item.stepType === 'percent' ? base * Math.pow(1 + step / 100, n) : base + step * n));
+    }
     soldOut(item, i) {
       const [kind, id] = item.give.split(':');
       if (kind === 'weapon') return this.save.weapons.includes(id);
       if (kind === 'tool') return !this.isKey(id) && this.save.tools.includes(id);
-      return !!this.save.taken[this.shopKey(item, i)];
+      return !item.repeat && !!this.save.taken[this.shopKey(item, i)];
     }
     itemName(spec) {
       const [kind, id] = spec.split(':');
@@ -1238,7 +1338,7 @@
       const sy = this.shake ? (Math.random() - 0.5) * this.shake : 0;
       const cx = Math.round(this.cam.x + sx), cy = Math.round(this.cam.y + sy);
       this.drawBackground(cx);
-      if (this.level.back) this.drawTiles(this.level.back, cx, cy);
+      if (this.level.back) this.drawTiles(this.backRows, cx, cy);
       this.drawTiles(this.tiles, cx, cy);
 
       for (const o of this.props) {
@@ -1281,15 +1381,9 @@
         const ax = p.x + p.w / 2, ay = p.y + 4;
         for (let k = 0; k <= 1; k += 0.03) g.fillRect(Math.round(ax + (p.grapple.x - ax) * k - cx), Math.round(ay + (p.grapple.y - ay) * k - cy), 1, 1);
       }
+      this.drawGhost(cx, cy);
       if (this.state !== 'dead') {
-        const spr = data.player.sprites;
-        let id = spr.idle, frame = this.time * 2;
-        if (p.healing > 0) id = spr.heal;
-        else if (p.dash > 0) id = spr.dash;
-        else if (p.attack > 0) id = spr.attack;
-        else if (p.wall && p.vy > 0) id = spr.wall;
-        else if (!p.ground) id = p.vy < 0 ? spr.jump : spr.fall;
-        else if (Math.abs(p.vx) > 10) { id = spr.run; frame = p.anim; }
+        const { id, frame } = this.heroPose();
         if (!(p.inv > 0 && Math.floor(this.time * 20) % 2)) {
           const hx = p.x + p.w / 2 - cx, hy = p.y + p.h - cy;
           if (this.drawGear) this.drawGear(true, hx, hy);
@@ -1304,7 +1398,7 @@
       for (const s of this.shots) EF.drawSprite(g, data, s.sprite, s.x + s.w / 2 - cx, s.y + s.h / 2 + 4 - cy, { frame: this.time * 12, flip: s.vx < 0 });
       if (this.state !== 'loot') for (const q of this.particles) { g.fillStyle = q.color; g.fillRect(Math.round(q.x - cx), Math.round(q.y - cy), q.size, q.size); }
 
-      if (this.level.front) this.drawTiles(this.level.front, cx, cy);
+      if (this.level.front) this.drawTiles(this.frontRows, cx, cy);
       if (this.level.dark) this.drawDarkness(cx, cy);
       const ail = [['stun', 'STUNNED'], ['root', 'SNARED'], ['confuse', 'HEXED'], ['slow', 'CHILLED']].find(([k]) => p.status[k] > 0);
       if (ail && this.state === 'play') this.plate(ail[1], p.x + p.w / 2 - cx, p.y - cy - 12);
@@ -1443,7 +1537,7 @@
         const i = first + n, item = list[i], y = 36 + n * 12, on = i === s.sel;
         const sold = item && this.soldOut(item, i), color = sold ? '#4a4568' : on ? '#fff' : '#a39fbc';
         EF.text(this.g, (on ? '> ' : '  ') + (item ? this.itemName(item.give) : 'Leave'), 60, y, color);
-        if (item) EF.text(this.g, sold ? 'SOLD' : item.price + 'C', 230, y, color);
+        if (item) EF.text(this.g, sold ? 'SOLD' : this.priceOf(item, i) + 'C', 230, y, color);
       }
       this.g.fillStyle = '#ffe07a'; // scroll arrows
       const arrow = (y, dir) => { for (let k = 0; k < 3; k++) this.g.fillRect(260 - k, y + k * dir, 1 + k * 2, 1); };
