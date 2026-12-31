@@ -12,7 +12,7 @@ window.GAME_DATA = {
   "farmFloor": 0
  },
  "player": {
-  "hearts": 5,
+  "hearts": 2,
   "speed": 105,
   "jump": 285,
   "gravity": 780,
