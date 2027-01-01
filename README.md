@@ -90,3 +90,7 @@ Replace everything except `data/game.js` (your content) and `js/custom.js` if yo
 The new blocks, items and tools are added to your project automatically without overwriting anything.
 
 Enemy behaviours (`walker`, `hopper`, `flyer`, `turret`, `charger`, `boss`) and live in `engine.js`. Abilities are in `js/abilities.js` and `js/custom.js`.
+
+## Enemy hitboxes
+
+Enemies and bosses are hit, and hurt on touch, across the pixels drawn in their sprite, at any sprite size. **Body width** and **Body height** on the Enemies tab only control how they stand on floors and bump into walls. To use the body as the hitbox too, set **Where it can be hit** to "Only the body size below".

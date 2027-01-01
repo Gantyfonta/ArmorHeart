@@ -732,7 +732,7 @@
         this.spark(p.x + 4, p.y + p.h, '#a39fbc', 18, 110);
         for (const c of cells) if (c.t.breakable) this.breakTile(c.tx, c.ty);
         const area = { x: p.x - 22, y: p.y, w: p.w + 44, h: p.h + 4 };
-        for (const e of this.enemies) if (!e.dead && overlap(area, e)) this.hurtEnemy(e, 8 + this.save.damage, Math.sign(e.x - p.x) * 140, -100);
+        for (const e of this.enemies) if (!e.dead && overlap(area, EF.hurtBox(this.data, e))) this.hurtEnemy(e, 8 + this.save.damage, Math.sign(e.x - p.x) * 140, -100);
       }
       const spring = cells.find((c) => c.t.bounce);
       if (spring) { p.vy = -spring.t.bounce; p.ground = false; p.pogo = true; p.airJump = p.airDash = true; EF.sfx('jump'); return; }
@@ -769,7 +769,7 @@
             if (t && t.breakable && this.tiles[ty]) this.breakTile(tx, ty);
           }
         const area = { x: cx - R, y: cy - R, w: R * 2, h: R * 2 };
-        for (const e of this.enemies) if (!e.dead && overlap(area, e)) this.hurtEnemy(e, 15 + this.save.damage, Math.sign(e.x - cx) * 180, -120);
+        for (const e of this.enemies) if (!e.dead && overlap(area, EF.hurtBox(this.data, e))) this.hurtEnemy(e, 15 + this.save.damage, Math.sign(e.x - cx) * 180, -120);
       }
       this.bombs = this.bombs.filter((b) => b.fuse > 0);
     }
@@ -894,7 +894,7 @@
         else if (s.aim.x) { p.vx = -s.aim.x * 90; p.lock = 0.07; }
       };
       for (const e of this.enemies) {
-        if (e.dead || e.hidden || s.hit.has(e) || !overlap(box, e)) continue;
+        if (e.dead || e.hidden || s.hit.has(e) || !overlap(box, EF.hurtBox(this.data, e))) continue;
         s.hit.add(e);
         this.hurtEnemy(e, s.damage, s.aim.x * s.wp.knockback, s.aim.y * s.wp.knockback);
         p.ember = Math.min(99, p.ember + cfg.emberPerHit);
@@ -1005,7 +1005,7 @@
     addTempBlock(tx, ty, sprite, seconds) {
       if (tx < 1 || ty < 1 || tx >= this.W - 1 || ty >= this.H || this.tiles[ty][tx] !== '.') return false;
       const box = { x: tx * T, y: ty * T, w: T, h: T };
-      if (overlap(box, this.player) || this.enemies.some((e) => !e.dead && overlap(box, e))) return false;
+      if (overlap(box, this.player) || this.enemies.some((e) => !e.dead && overlap(box, EF.hurtBox(this.data, e)))) return false;
       let ch = Object.keys(this.tileByChar).find((c) => this.tileByChar[c].temp && this.tileByChar[c].sprite === sprite);
       if (!ch) {
         ch = String.fromCharCode(0xe000 + Object.values(this.tileByChar).filter((t) => t.temp).length);
@@ -1112,7 +1112,8 @@
         if (this.hazardTouch(e) || e.y > this.H * T + 48) {
           if (d.behavior !== 'boss' && !(d.behavior === 'custom' && d.move === 'fly')) { e.dead = true; this.spark(cx, cy, '#f2a14a', 10, 80); continue; }
         }
-        if (d.damage && !e.hidden && overlap(p, { x: e.x + 1, y: e.y + 1, w: e.w - 2, h: e.h - 2 })) {
+        const hb = EF.hurtBox(this.data, e);
+        if (d.damage && !e.hidden && overlap(p, { x: hb.x + 1, y: hb.y + 1, w: hb.w - 2, h: hb.h - 2 })) {
           if (p.shield && Math.sign(cx - (p.x + p.w / 2)) === p.face) { p.vx = -p.face * 90; p.lock = 0.1; e.vx = p.face * 60 * (d.weight || 0); e.stun = 0.2; }
           else this.damage(d.damage, cx);
         }
@@ -1158,7 +1159,7 @@
         }
         if (s.life <= 0) continue;
         if (s.friendly) {
-          const e = this.enemies.find((en) => !en.dead && !en.hidden && overlap(s, en));
+          const e = this.enemies.find((en) => !en.dead && !en.hidden && overlap(s, EF.hurtBox(this.data, en)));
           if (e) { s.life = 0; this.hurtEnemy(e, s.damage, Math.sign(s.vx) * s.knockback, 0); }
         } else if (overlap(s, this.player)) {
           if (this.player.shield) { s.friendly = true; s.vx = -s.vx; s.vy = -s.vy; s.damage = 10; s.knockback = 80; EF.sfx('hit'); }
@@ -1415,7 +1416,7 @@
         const wind = e.mode === 'wind' ? Math.sin(this.time * 60) : 0;
         const bottom = e.y + e.h + (d.behavior === 'flyer' ? 2 : 0);
         this.drawEnemy(e, e.x + e.w / 2 - cx + wind, bottom - cy, frame);
-        if (e.shielded) { g.strokeStyle = '#a8ecf2'; g.lineWidth = 1; g.strokeRect(Math.round(e.x - cx) - 2.5, Math.round(e.y - cy) - 2.5, e.w + 5, e.h + 5); }
+        if (e.shielded) { const b = EF.hurtBox(data, e); g.strokeStyle = '#a8ecf2'; g.lineWidth = 1; g.strokeRect(Math.round(b.x - cx) - 2.5, Math.round(b.y - cy) - 2.5, b.w + 5, b.h + 5); }
       }
 
       for (const b of this.bombs) EF.drawSprite(g, data, 'bomb', b.x + 4 - cx, b.y + 9 - cy, { frame: b.fuse < 0.5 ? this.time * 16 : this.time * 4 });

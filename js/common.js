@@ -124,6 +124,32 @@
     g.drawImage(c, Math.round(x - c.width / 2), Math.round(y - c.height));
   };
 
+  /* The rectangle around the drawn pixels of a sprite, over all of its frames. */
+  const bounds = new WeakMap();
+  EF.spriteBounds = function (s) {
+    let b = bounds.get(s);
+    if (b) return b;
+    let x0 = s.w, y0 = s.h, x1 = 0, y1 = 0;
+    for (const rows of s.frames) for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) {
+      const ch = (rows[y] || '')[x];
+      if (!ch || ch === '.') continue;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1);
+    }
+    b = x1 > x0 ? { x0, y0, x1, y1 } : null;
+    bounds.set(s, b);
+    return b;
+  };
+
+  /* Where an enemy can be hit, and where touching it hurts: the art as it appears on screen.
+   * e.x/y/w/h stays the body that stands on floors and bumps into walls. */
+  EF.hurtBox = function (data, e) {
+    const d = e.def, s = data.sprites[d.sprite], b = d.hitbox !== 'manual' && s && EF.spriteBounds(s);
+    if (!b) return { x: e.x, y: e.y, w: e.w, h: e.h };
+    const left = e.face < 0 ? s.w - b.x1 : b.x0; // the art is mirrored when facing left
+    const bottom = e.y + e.h + (d.behavior === 'flyer' ? 2 : 0);
+    return { x: e.x + e.w / 2 - s.w / 2 + left, y: bottom - s.h + b.y0, w: b.x1 - b.x0, h: b.y1 - b.y0 };
+  };
+
   /* The scenery behind a level: sky, the built-in silhouettes, then the level's own sprite layers.
    * cx, cy = camera; maxY = the lowest camera position, so layers rest on the floor there. */
   EF.drawBackdrop = function (g, data, level, cx, cy, maxY, time) {
