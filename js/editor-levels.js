@@ -2,7 +2,7 @@
 (function (EF) {
   'use strict';
   const ed = EF.editor, h = ed.h, T = EF.TILE;
-  const ui = { front: true, tool: 'brush', layer: 'tiles', tile: '#', entity: 'enemy', refs: {}, sel: -1, zoom: 2, grid: true, area: null, picking: false };
+  const ui = { front: true, tool: 'brush', layer: 'tiles', tile: '#', entity: 'enemy', refs: {}, sel: -1, zoom: 2, grid: true, area: null, picking: false, scroll: 0 };
   const TOOLS = [['brush', 'Brush', 'KeyB'], ['rect', 'Rect', 'KeyR'], ['fill', 'Fill', 'KeyG'], ['erase', 'Erase', 'KeyE'], ['pick', 'Pick', 'KeyI'], ['entity', 'Objects', 'KeyV'], ['select', 'Select', 'KeyQ']];
   const TYPES = ['enemy', 'npc', 'sign', 'pickup', 'bench', 'exit', 'spawn'];
   let hover = null;
@@ -103,7 +103,7 @@
     g.setTransform(z, 0, 0, z, 0, 0);
     g.imageSmoothingEnabled = false;
     const th = EF.THEMES[L.theme] || EF.THEMES.cavern;
-    g.fillStyle = th.sky; g.fillRect(0, 0, L.width * T, L.height * T);
+    g.fillStyle = (L.background || {}).sky || th.sky; g.fillRect(0, 0, L.width * T, L.height * T);
     const byChar = {};
     for (const t of ed.data.tiles) byChar[t.char] = t;
     const paintLayer = (layer, alpha) => {
@@ -332,6 +332,50 @@
     return h('div', {}, out);
   }
 
+  /* ---------- background layers ---------- */
+  function backgroundForm(L) {
+    const bg = L.background || {}, list = bg.layers || [];
+    const edit = (fn) => ed.edit(() => { L.background = L.background || {}; L.background.layers = L.background.layers || []; fn(L.background); });
+    const ids = Object.keys(ed.data.sprites);
+    const tick = (key, label) => h('label', { style: 'display:block' }, h('input', { type: 'checkbox', checked: bg[key] !== false, onchange: (e) => edit((b) => { b[key] = e.target.checked; }) }), ' ' + label);
+    const num = (i, key, label, fallback) => h('label', { class: 'mini' }, h('span', {}, label),
+      h('input', { type: 'number', step: 'any', value: list[i][key] === undefined ? fallback : list[i][key], onchange: (e) => edit((b) => { b.layers[i][key] = Number(e.target.value) || 0; }) }));
+    const pickArt = (i, v) => edit((b) => { b.layers[i].sprite = v; });
+    const newArt = () => {
+      let id = 'bg_' + ed.levelId, n = 2;
+      while (ed.data.sprites[id]) id = 'bg_' + ed.levelId + '_' + n++;
+      edit((b) => {
+        ed.data.sprites[id] = { w: 64, h: 64, frames: [Array(64).fill('.'.repeat(64))] };
+        b.layers.push({ sprite: id, depth: 0.3, y: 48, gap: 0, repeat: 'x', scale: 1, opacity: 100 });
+      });
+      ed.openSprite(id);
+    };
+    const preview = h('canvas', { id: 'bgpreview', width: EF.VIEW_W, height: EF.VIEW_H, style: 'width:100%;image-rendering:pixelated' });
+    const maxX = Math.max(0, L.width * T - EF.VIEW_W), maxY = Math.max(0, L.height * T - EF.VIEW_H);
+    const paint = () => EF.drawBackdrop(preview.getContext('2d'), ed.data, L, ui.scroll * maxX, maxY, maxY, 0);
+    paint();
+    return h('div', {},
+      h('h3', {}, 'Background'),
+      preview,
+      h('input', { type: 'range', min: 0, max: 100, value: ui.scroll * 100, style: 'width:100%', title: 'Scroll the preview', oninput: (e) => { ui.scroll = e.target.value / 100; paint(); } }),
+      h('div', { class: 'row' }, h('span', {}, 'Sky colour'),
+        h('input', { type: 'color', value: bg.sky || (EF.THEMES[L.theme] || EF.THEMES.cavern).sky, style: 'width:46px;padding:0', onchange: (e) => edit((b) => { b.sky = e.target.value; }) }),
+        bg.sky ? ed.button('Reset', () => edit((b) => { delete b.sky; })) : null),
+      tick('scenery', 'Built-in pillars'), tick('motes', 'Floating specks'),
+      list.map((layer, i) => h('div', { class: 'card' },
+        h('div', { class: 'row' }, h('b', {}, 'Layer ' + (i + 1)), ed.thumb(layer.sprite), ed.select(ids, layer.sprite, (v) => pickArt(i, v))),
+        h('div', { class: 'row' }, ed.button('Draw', () => ed.openSprite(layer.sprite)),
+          ed.button('\u25B2', () => i > 0 && edit((b) => { [b.layers[i - 1], b.layers[i]] = [b.layers[i], b.layers[i - 1]]; }), false, 'Send back'),
+          ed.button('\u25BC', () => i < list.length - 1 && edit((b) => { [b.layers[i + 1], b.layers[i]] = [b.layers[i], b.layers[i + 1]]; }), false, 'Bring forward'),
+          ed.button('Remove', () => edit((b) => { b.layers.splice(i, 1); }))),
+        h('label', { class: 'mini' }, h('span', {}, 'Repeat'), ed.select([['x', 'Side by side'], ['tile', 'Fill the screen'], ['once', 'Only once']], layer.repeat || 'x', (v) => edit((b) => { b.layers[i].repeat = v; }))),
+        num(i, 'depth', 'Scroll (0 still, 1 with level)', 0.3), num(i, 'y', 'Height above bottom', 0), num(i, 'x', 'Shift sideways', 0),
+        num(i, 'gap', 'Space between copies', 0), num(i, 'scale', 'Size multiplier', 1), num(i, 'opacity', 'Opacity %', 100), num(i, 'drift', 'Drift (pixels/second)', 0))),
+      h('div', { class: 'row' }, ed.button('Draw new layer', newArt),
+        ed.button('Add existing sprite', () => edit((b) => { b.layers.push({ sprite: ids[0], depth: 0.3, y: 48, gap: 0, repeat: 'x', scale: 1, opacity: 100 }); }))),
+      h('p', { class: 'hint' }, 'Layer 1 is the farthest. A sprite with several frames animates.'));
+  }
+
   function tilePalette() {
     const groups = {};
     for (const t of ed.data.tiles) (groups[t.group || 'Basic'] = groups[t.group || 'Basic'] || []).push(t);
@@ -375,7 +419,8 @@
       ed.field('Dark (needs light)', h('input', { type: 'checkbox', checked: !!L.dark, onchange: (e) => set('dark', e.target.checked) })),
       ed.field('Width (tiles)', h('input', { type: 'number', value: L.width, onchange: (e) => resize(+e.target.value, L.height) })),
       ed.field('Height (tiles)', h('input', { type: 'number', value: L.height, onchange: (e) => resize(L.width, +e.target.value) })),
-      ui.tool === 'select' ? tileForm() : entityForm());
+      ui.tool === 'select' ? tileForm() : entityForm(),
+      backgroundForm(L));
 
     main.append(left, h('section', { class: 'stage' }, canvas), right);
     wire(canvas);

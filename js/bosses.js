@@ -302,8 +302,9 @@
   /* Flashing warnings and damaging areas. */
   EF.updateZones = function (game, dt) {
     const p = game.player;
+    if (game.fx) game.fx = game.fx.filter((f) => !(f.owner && f.owner.dead) && f.update(dt) !== false);
     for (const z of game.zones) {
-      if (z.warn > 0) { z.warn -= dt; continue; }
+      if (z.warn > 0) { if (!z.w0) z.w0 = z.warn; z.warn -= dt; continue; }
       if (z.active > 0 && p.x < z.x + z.w && p.x + p.w > z.x && p.y < z.y + z.h && p.y + p.h > z.y) {
         if (z.effect && !p.shield) for (const [k, secs] of Object.entries(z.effect)) p.status[k] = Math.max(p.status[k] || 0, secs);
         if (z.damage > 0) game.damage(z.damage, z.x + z.w / 2);
@@ -315,12 +316,17 @@
   };
   EF.drawZones = function (game, cx, cy) {
     const g = game.g, flash = Math.floor(game.time * 12) % 2;
+    for (const f of game.fx || []) f.draw(cx, cy);
     for (const z of game.zones) {
       const x = Math.round(z.x - cx), y = Math.round(z.y - cy), w = Math.round(z.w), h = Math.round(z.h);
       g.fillStyle = z.color;
       if (z.warn > 0) { // faint fill and flashing outline: not dangerous yet
-        g.globalAlpha = 0.22; g.fillRect(x, y, w, h); g.globalAlpha = 1;
+        const k = z.w0 ? Math.max(0, Math.min(1, 1 - z.warn / z.w0)) : 0, fill = Math.round(h * k); // fills up as the strike nears
+        g.globalAlpha = 0.14; g.fillRect(x, y, w, h); g.globalAlpha = 0.3; g.fillRect(x, y + h - fill, w, fill); g.globalAlpha = 1;
         if (flash) { g.fillRect(x, y, w, 1); g.fillRect(x, y + h - 1, w, 1); g.fillRect(x, y, 1, h); g.fillRect(x + w - 1, y, 1, h); }
+      } else if (z.rise) { // spikes that shoot up and sink again
+        const k = Math.max(0, Math.min(1, z.active / 0.3)), tall = Math.round(h * Math.min(1, (1 - k) * 5, k * 3));
+        for (let i = 0; i < w; i += 4) for (let j = 0; j < tall; j++) g.fillRect(x + i + Math.floor(j / tall * 1.5), y + h - j, Math.max(1, 3 - Math.floor(j / tall * 3)), 1);
       } else if (z.sprite) {
         EF.drawSprite(g, game.data, z.sprite, x + w / 2, y + h, { frame: game.time * 12 });
       } else if (z.cloud) {
@@ -331,9 +337,11 @@
         for (let i = 0; i < w; i += 5) { g.fillRect(x + i, y + 2, 2, 4); g.fillRect(x + i + 1, y, 1, 2); g.fillRect(x + i, y + h - 6, 2, 4); }
         for (let i = 0; i < h; i += 5) { g.fillRect(x, y + i, 5, 2); g.fillRect(x + w - 5, y + i, 5, 2); }
       } else {
+        g.globalAlpha = Math.max(0.2, Math.min(1, z.active / 0.1)); // fades out
         g.fillRect(x, y, w, h);
         g.fillStyle = '#fff';
         for (let i = flash * 3; i < w; i += 7) g.fillRect(x + i, y + Math.floor(h / 2) - 1, 3, 2);
+        g.globalAlpha = 1;
       }
     }
   };

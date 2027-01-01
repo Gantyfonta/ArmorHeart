@@ -11,7 +11,7 @@
       ['hazard', 'Hurts on touch', 'bool'], ['breakable', 'Breaks when struck', 'bool'], ['locked', 'Locked (opening uses up one key)', 'bool'], ['light', 'Light radius', 'num'], ['ice', 'Slippery', 'bool'], ['bounce', 'Bounce strength (0 = none)', 'num'], ['conveyor', 'Conveyor speed (negative = left)', 'num'],
       ['climb', 'Climbable', 'bool'], ['liquid', 'Swimmable', 'bool'], ['crumble', 'Crumbles underfoot', 'bool'], ['anchor', 'Grapple point', 'bool'], ['needs', 'Gate: opens only with', 'need'], ['keeps', 'Gate does NOT use up the key or items', 'bool']] },
     Enemies: { coll: 'enemies', fresh: { name: 'New enemy', sprite: 'crawler', behavior: 'custom', move: 'ground', gravity: true, pattern: 'patrol', attacks: [], hp: 10, damage: 1, speed: 30, coins: 3, w: 12, h: 12, sight: 110, jump: 230, fireDelay: 2, shotSpeed: 100, weight: 1, dropChance: 100, movement: 'walk', order: 'random', phaseAt: 50, rage: 1.4 },
-      fields: [['name', 'Name', 'text'], ['sprite', 'Sprite', 'art'], ['behavior', 'Behaviour', 'choice', EF.BEHAVIORS],
+      fields: [['name', 'Name', 'text'], ['sprite', 'Sprite', 'art'], ['attackSprite', 'Attack animation (optional)', 'optart'], ['animFps', 'Animation frames per second (0 = standard)', 'num'], ['smooth', 'Squash, stretch and lean', 'yes'], ['behavior', 'Behaviour', 'choice', EF.BEHAVIORS],
         ['move', 'Kind', 'choice', [['ground', 'Ground'], ['fly', 'Flying'], ['still', 'Stationary']]], ['gravity', 'Affected by gravity', 'bool'],
         ['pattern', 'Movement', 'choice', [['patrol', 'Patrol'], ['chase', 'Chase the player'], ['keep', 'Keep its distance'], ['flee', 'Run away'], ['wander', 'Wander'], ['none', 'Hold position']]], ['hp', 'Health', 'num'], ['damage', 'Contact damage (hearts)', 'num'],
         ['speed', 'Move speed', 'num'], ['coins', 'Coins dropped', 'num'], ['w', 'Hitbox width', 'num'], ['h', 'Hitbox height', 'num'], ['sight', 'Sight range (pixels)', 'num'],
@@ -22,7 +22,7 @@
       fields: [['name', 'Name', 'text'], ['sprite', 'Icon sprite', 'sprite'], ['type', 'Type', 'choice', ['melee', 'projectile']], ['damage', 'Damage', 'num'], ['reach', 'Reach / range (pixels)', 'num'],
         ['size', 'Swing width', 'num'], ['cooldown', 'Cooldown (seconds)', 'num'], ['knockback', 'Knockback', 'num'], ['cost', 'Ember cost (projectile)', 'num'], ['speed', 'Projectile speed', 'num'], ['color', 'Swing colour', 'color'], ['hold', 'How it is held', 'choice', [['', 'Automatic'], ['swing', 'Swung (icon points up-right)'], ['upright', 'Small, upright']]], ['sound', 'Attack sound', 'sfx']] },
     Tools: { coll: 'tools', fresh: { name: 'New tool', sprite: 'key', ability: 'none', description: '' },
-      fields: [['name', 'Name', 'text'], ['sprite', 'Icon sprite', 'sprite'], ['ability', 'Ability', 'ability'], ['ability2', 'Second ability', 'ability'], ['description', 'Pickup message', 'long'],
+      fields: [['name', 'Name', 'text'], ['sprite', 'Icon sprite', 'sprite'], ['ability', 'Ability', 'ability'], ['ability2', 'Second ability', 'ability'], ['description', 'Pickup message', 'long'], ['cooldown', 'Cooldown in seconds (0 = standard)', 'num'],
       ['speedBonus', 'Run speed bonus (%)', 'num'], ['jumpBonus', 'Jump bonus (%)', 'num'], ['damageBonus', 'Extra damage', 'num'], ['reachBonus', 'Extra reach (pixels)', 'num'],
       ['extraHearts', 'Extra hearts', 'num'], ['magnet', 'Coin magnet range (pixels)', 'num'], ['lightRadius', 'Extra light radius', 'num'], ['hazardProof', 'Immune to spikes and lava', 'bool'], ['wear', 'Where it shows on the hero', 'choice', EF.WEAR], ['wornSprite', 'Worn art (optional)', 'worn']] },
     Items: { coll: 'items', fresh: { name: 'New item', sprite: 'shard', effect: 'none', amount: 1, description: '', hud: true, popup: false },
@@ -123,6 +123,16 @@
         ed.data.sprites[id] = ed.data.sprites[v] ? EF.clone(ed.data.sprites[v]) : { w: 16, h: 16, frames: [Array(16).fill('.'.repeat(16))] };
         obj[key] = id; ed.changed(); ed.openSprite(id);
       }, false, 'Make your own copy of this art and open the pixel editor'));
+    if (type === 'yes') return h('input', { type: 'checkbox', checked: v !== false, onchange: (e) => set(e.target.checked) }); // on unless unticked
+    if (type === 'optart') return h('div', { class: 'row' }, v ? ed.thumb(v) : null, ed.select([['', '(none)'], ...spriteIds()], v || '', set),
+      ed.button('Draw new art', () => {
+        let id = 'art_attack', n = 2;
+        while (ed.data.sprites[id]) id = 'art_attack_' + n++;
+        const from = ed.data.sprites[v || obj.sprite];
+        ed.checkpoint();
+        ed.data.sprites[id] = from ? EF.clone(from) : { w: 16, h: 16, frames: [Array(16).fill('.'.repeat(16))] };
+        obj[key] = id; ed.changed(); ed.openSprite(id);
+      }));
     if (type === 'sprite') return h('div', { class: 'row' }, ed.thumb(v), ed.select(spriteIds(), v, set));
     if (type === 'textref') return ed.select([['', '(none)'], ...Object.keys(ed.data.texts)], v || '', set);
     if (type === 'reward') return ed.select([['', '(none)'], ...ed.giveOptions(v)], v || '', set);
@@ -194,7 +204,7 @@
           h('div', { class: 'list' }, keys.map((k) => ed.button([coll[k].sprite ? ed.thumb(coll[k].sprite) : null, label(k)], () => { selected[name] = k; ed.render(); }, k === key)))),
         h('section', { class: 'stage' }, item
           ? h('div', { class: 'form' }, h('h3', {}, isTiles ? 'Tile' : 'id: ' + key),
-            sc.fields.filter((f) => (f[2] !== 'loot' || item.effect === 'lootbox') && (sc.coll !== 'enemies' || shows(item, f[0]))).map((f) => (['shop', 'color', 'art', 'need', 'loot', 'worn', 'attacks'].includes(f[2]) ? h('div', { class: 'field' }, h('span', {}, f[1]), control(item, f)) : ed.field(f[1], control(item, f)))))
+            sc.fields.filter((f) => (f[2] !== 'loot' || item.effect === 'lootbox') && (sc.coll !== 'enemies' || shows(item, f[0]))).map((f) => (['shop', 'color', 'art', 'optart', 'need', 'loot', 'worn', 'attacks'].includes(f[2]) ? h('div', { class: 'field' }, h('span', {}, f[1]), control(item, f)) : ed.field(f[1], control(item, f)))))
           : h('p', { class: 'hint' }, 'Nothing here yet. Press New.')));
     } });
   }

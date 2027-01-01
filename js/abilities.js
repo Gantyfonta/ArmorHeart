@@ -35,7 +35,7 @@
         const d = Math.hypot(tx * T + 8 - cx, ty * T + 8 - cy);
         if (d < dist) { dist = d; best = { x: tx * T + 8, y: ty * T + 8 }; }
       }
-      if (!best) return game.toast('No ring in range');
+      if (!best) { game.toast('No ring in range'); return false; }
       p.grapple = Object.assign(best, { time: 0.7 });
       EF.sfx('shoot');
     }
@@ -44,22 +44,24 @@
   EF.ability('blink', {
     label: 'Blink forward (G)', gadget: true,
     use(game, p) {
-      if (p.gadgetCd > 0) return;
+      if (p.gadgetCd > 0) return false;
       for (let d = 56; d >= 16; d -= 4) {
         const x = p.x + p.face * d;
         if (game.boxHitsSolid(x, p.y, p.w, p.h)) continue;
         game.spark(p.x + 4, p.y + 7, '#6fd6b0', 12, 80);
         p.x = x; p.vy = 0; p.gadgetCd = 0.7;
         game.spark(p.x + 4, p.y + 7, '#a8ecf2', 12, 80);
-        return EF.sfx('dash');
+        EF.sfx('dash');
+        return true;
       }
+      return false;
     }
   });
 
   EF.ability('bomb', {
     label: 'Drop bombs (G)', gadget: true,
     use(game, p) {
-      if (game.bombs.length) return;
+      if (game.bombs.length) return false;
       game.bombs.push({ x: p.x, y: p.y + p.h - 8, w: 8, h: 8, vx: p.face * 30, vy: -60, fuse: 1.3 });
       EF.sfx('talk');
     }

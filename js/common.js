@@ -124,6 +124,59 @@
     g.drawImage(c, Math.round(x - c.width / 2), Math.round(y - c.height));
   };
 
+  /* The scenery behind a level: sky, the built-in silhouettes, then the level's own sprite layers.
+   * cx, cy = camera; maxY = the lowest camera position, so layers rest on the floor there. */
+  EF.drawBackdrop = function (g, data, level, cx, cy, maxY, time) {
+    const W = EF.VIEW_W, H = EF.VIEW_H, bg = level.background || {};
+    const th = EF.THEMES[level.theme] || EF.THEMES.cavern;
+    g.fillStyle = bg.sky || th.sky; g.fillRect(0, 0, W, H);
+    const pillars = (color, par, step, base, amp, wid) => {
+      g.fillStyle = color;
+      const off = cx * par;
+      for (let i = Math.floor(off / step) - 1; i * step - off < W + step; i++) {
+        const h = base + Math.abs((i * 7919) % amp);
+        const x = Math.round(i * step - off);
+        g.fillRect(x, H - h, wid, h);
+        g.fillRect(x + 4, H - h - 6, wid - 8, 6);
+        g.fillRect(x + wid / 2 - 2, H - h - 12, 4, 6);
+        g.fillRect(x + 6, 0, wid - 12, h * 0.35);
+        g.fillRect(x + wid / 2 - 2, h * 0.35, 4, 8);
+      }
+    };
+    if (bg.scenery !== false) { pillars(th.far, 0.2, 46, 60, 60, 30); pillars(th.near, 0.45, 70, 30, 46, 26); }
+    const smooth = g.imageSmoothingEnabled;
+    g.imageSmoothingEnabled = false;
+    for (const layer of bg.layers || []) {
+      const s = data.sprites[layer.sprite];
+      if (!s) continue;
+      const scale = Math.max(1, Number(layer.scale) || 1), w = s.w * scale, h = s.h * scale;
+      const depth = Number(layer.depth) || 0, step = w + Math.max(0, Number(layer.gap) || 0);
+      const img = EF.frameCanvas(data, layer.sprite, Math.floor(time * 6) % s.frames.length);
+      const x0 = (Number(layer.x) || 0) - cx * depth + (Number(layer.drift) || 0) * time;
+      const y0 = H - h - (Number(layer.y) || 0) + ((maxY || 0) - cy) * depth;
+      g.globalAlpha = layer.opacity === undefined ? 1 : Math.max(0, Math.min(1, layer.opacity / 100));
+      const wrap = (v, n) => ((v % n) + n) % n;
+      if (layer.repeat === 'once') g.drawImage(img, Math.round(x0), Math.round(y0), w, h);
+      else {
+        const stepY = h + Math.max(0, Number(layer.gap) || 0);
+        const rows = [];
+        if (layer.repeat === 'tile') for (let y = wrap(y0, stepY) - stepY; y < H; y += stepY) rows.push(y);
+        else rows.push(y0);
+        for (const y of rows) for (let x = wrap(x0, step) - step; x < W; x += step) g.drawImage(img, Math.round(x), Math.round(y), w, h);
+      }
+      g.globalAlpha = 1;
+    }
+    g.imageSmoothingEnabled = smooth;
+    if (bg.motes !== false) {
+      g.fillStyle = th.mote;
+      for (let i = 0; i < 28; i++) {
+        const x = ((i * 97 - cx * 0.6 + Math.sin(time + i) * 8) % W + W) % W;
+        const y = ((i * 53 - time * (4 + (i % 5))) % H + H) % H;
+        g.fillRect(Math.round(x), Math.round(y), 1, 1);
+      }
+    }
+  };
+
   /* ---------- 3x5 pixel font ---------- */
   const GLYPHS = {
     A: '25755', B: '65656', C: '34443', D: '65556', E: '74647', F: '74644', G: '34553', H: '55755', I: '72227',

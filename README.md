@@ -18,6 +18,11 @@ that never touches the slots. The clock stops when every boss placed in your lev
 - **One-time drops:** tick it on the enemy type, or give one placed enemy its own drop in the level editor.
 - **Sprites:** import PNGs or sprite files, and export them, from the Sprites tab.
 
+## Backgrounds, animation and cooldowns
+- Each level's right panel has a **Background** section: sky colour and any number of sprite layers with parallax.
+- Enemies can have an **Attack animation** sprite and their own frame rate.
+- Give a tool a **Cooldown** on the Tools tab. It applies to dash, double jump, ground pound and the G-key tools.
+
 ## Making your game
 1. Open `editor.html`. Changes autosave as a draft in your browser.
 2. Press **Playtest** (or **T** over a map to start at the cursor).

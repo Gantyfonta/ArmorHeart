@@ -311,3 +311,258 @@
     if (e.atk) e.atk.s.bumped = !!(hit.x || hit.y);
   };
 })(window.EF);
+
+/* ---------- animated attacks: these draw their own motion ---------- */
+(function (EF) {
+  'use strict';
+  const T = EF.TILE;
+  const K = EF.attackKit;
+  const A = EF.bossAttack;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+  const mid = (o) => ({ x: o.x + o.w / 2, y: o.y + o.h / 2 });
+  const angleTo = (g, e) => { const a = mid(e), b = mid(g.player); return Math.atan2(b.y - a.y, b.x - a.x); };
+  const facing = (g, e) => (mid(g.player).x < mid(e).x ? -1 : 1);
+  const dmg = (e) => e.def.damage || 1;
+  const touches = (g, x, y, r) => { const p = g.player; return Math.hypot(x - clamp(x, p.x, p.x + p.w), y - clamp(y, p.y, p.y + p.h)) < r; };
+  const dot = (g, x, y, color, life, size, vx, vy) => g.particles.push({ x, y, vx: vx || 0, vy: vy || 0, life, color, size: size || 2, g: 0 });
+  function shot(g, e, a, x, y, vx, vy, extra) {
+    const s = Object.assign({ x: x - 4, y: y - 4, w: 8, h: 8, vx, vy, damage: dmg(e), life: 3, sprite: a.sprite || 'seed' }, extra);
+    g.shots.push(s);
+    return s;
+  }
+  /* Move a body towards a point, stopping at walls. */
+  function glide(g, e, x, y) {
+    if (!g.boxHitsSolid(x, e.y, e.w, e.h)) e.x = x;
+    if (!g.boxHitsSolid(e.x, y, e.w, e.h)) e.y = y;
+  }
+  /* An effect that lives on by itself: update(dt) returns false when it is over. */
+  const effect = (g, owner, update, draw) => g.fx.push({ owner, update, draw });
+  function line(c, x0, y0, x1, y1, color, width) {
+    const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0)));
+    c.fillStyle = color;
+    for (let i = 0; i <= n; i++) c.fillRect(Math.round(x0 + (x1 - x0) * i / n - width / 2), Math.round(y0 + (y1 - y0) * i / n - width / 2), width, width);
+  }
+
+  A('dashslash', { label: 'Blink slash (dashes through you)', uses: ['size', 'duration'], defaults: { size: 80, duration: 0.28, windup: 0.55, range: 100 }, art: false,
+    start(g, e, a, s) { s.from = e.x; s.to = e.x + facing(g, e) * a.size; e.face = facing(g, e); EF.sfx('dash'); },
+    update(g, e, a, s) {
+      const k = Math.min(1, s.t / a.duration), x = s.from + (s.to - s.from) * ease(k), before = e.x;
+      e.vx = 0; e.vy = 0; e.flying = true;
+      if (!g.boxHitsSolid(x, e.y, e.w, e.h)) e.x = x;
+      for (let i = 0; i <= 3; i++) dot(g, before + (e.x - before) * i / 3 + e.w / 2, e.y + e.h / 2, '#a8ecf2', 0.18, 3);
+      if (touches(g, e.x + e.w / 2, e.y + e.h / 2, e.w / 2 + 4)) g.damage(dmg(e), e.x + e.w / 2);
+      if (s.t < a.duration + 0.25) return false;
+      return true;
+    } });
+
+  A('spin', { label: 'Spinning cyclone', uses: ['speed', 'duration', 'size'], defaults: { speed: 75, duration: 2.2, size: 10, windup: 0.6 }, art: false,
+    update(g, e, a, s) {
+      const ramp = Math.min(1, s.t / 0.4, Math.max(0, (a.duration - s.t) / 0.4));
+      e.spin = (e.spin || 0) + 0.5 * ramp;
+      if (e.def.move !== 'still') e.vx = clamp((mid(g.player).x - mid(e).x) * 3, -a.speed, a.speed) * ramp;
+      const c = mid(e), r = Math.max(e.w, e.h) / 2 + a.size * ramp;
+      for (let i = 0; i < 2; i++) { const an = s.t * 14 + i * Math.PI; dot(g, c.x + Math.cos(an) * r, c.y + Math.sin(an) * r * 0.5, '#d8d6e8', 0.15); }
+      if (ramp > 0.3 && touches(g, c.x, c.y, r)) g.damage(dmg(e), c.x);
+      return s.t > a.duration;
+    } });
+
+  A('meteor', { label: 'Meteor shower', uses: ['count', 'speed'], defaults: { count: 6, speed: 190, windup: 0.7 },
+    update(g, e, a, s) {
+      e.vx = 0;
+      s.n = s.n || 0;
+      if (s.n < a.count && s.t > s.n * 0.22) {
+        const x = g.player.x + (Math.random() - 0.5) * 110, floor = K.floorY(g, x, g.player.y), top = Math.max(T, g.player.y - 120);
+        g.zones.push({ x: x - 8, y: floor - 4, w: 16, h: 4, warn: (floor - top) / a.speed, active: 0.01, damage: 0, color: '#f2a14a', owner: e });
+        shot(g, e, a, x - 30, top, a.speed * 0.3, a.speed, { life: 4, trail: '#f2a14a' });
+        s.n++;
+      }
+      return s.n >= a.count && s.t > a.count * 0.22 + 0.4;
+    } });
+
+  A('wave', { label: 'Wavy volley', uses: ['count', 'speed'], defaults: { count: 5, speed: 95 },
+    update(g, e, a, s) {
+      e.vx = 0;
+      s.n = s.n || 0;
+      if (s.n < a.count && s.t > s.n * 0.18) {
+        const c = mid(e), dir = facing(g, e);
+        shot(g, e, a, c.x, c.y - 9, dir * a.speed, 0, { life: 3.5, age: 0, phase: s.n % 2 ? 1 : -1,
+          tick(m, dt) { m.age += dt; m.vy = Math.cos(m.age * 7) * 42 * m.phase; }, trail: '#6fd6b0' });
+        s.n++; EF.sfx('shoot');
+      }
+      return s.n >= a.count && s.t > a.count * 0.18 + 0.3;
+    } });
+
+  A('boomerang', { label: 'Boomerang blades', uses: ['count', 'speed'], defaults: { count: 3, speed: 160 },
+    start(g, e, a) {
+      for (let i = 0; i < a.count; i++) {
+        const c = mid(e), an = angleTo(g, e) + (i - (a.count - 1) / 2) * 0.5, ux = Math.cos(an), uy = Math.sin(an);
+        shot(g, e, a, c.x, c.y, ux * a.speed, uy * a.speed, { life: 2.8, ghost: true, age: 0, trail: '#d8d6e8',
+          tick(m, dt) { m.age += dt; const k = 1 - m.age / 1.1; m.vx = ux * a.speed * Math.max(-1, k); m.vy = uy * a.speed * Math.max(-1, k); } });
+      }
+      EF.sfx('slash');
+    },
+    update: (g, e, a, s) => { e.vx = 0; return s.t > 2.1; } });
+
+  A('laser', { label: 'Sweeping laser', uses: ['size', 'duration'], defaults: { size: 140, duration: 1.4, windup: 0.5, range: 130 }, art: false,
+    start(g, e, a, s) {
+      const dir = facing(g, e), from = angleTo(g, e) - dir * 0.75, sweep = dir * 1.5, warn = 0.6;
+      let t = 0;
+      const reach = (ang) => { const c = mid(e); let d = 6; while (d < a.size && !g.solidAt(Math.floor((c.x + Math.cos(ang) * d) / T), Math.floor((c.y + Math.sin(ang) * d) / T))) d += 4; return d; };
+      const now = () => from + sweep * ease(clamp((t - warn) / a.duration, 0, 1));
+      effect(g, e, (dt) => {
+        t += dt;
+        if (t > warn) {
+          const c = mid(e), ang = now(), len = reach(ang), p = mid(g.player);
+          const d = clamp((p.x - c.x) * Math.cos(ang) + (p.y - c.y) * Math.sin(ang), 0, len);
+          if (touches(g, c.x + Math.cos(ang) * d, c.y + Math.sin(ang) * d, 3)) g.damage(dmg(e), c.x);
+          dot(g, c.x + Math.cos(ang) * len, c.y + Math.sin(ang) * len, '#ffe07a', 0.2, 2, (Math.random() - 0.5) * 60, -30);
+        }
+        return t < warn + a.duration;
+      }, (cx, cy) => {
+        const c = mid(e), ang = now(), len = reach(ang), x = c.x - cx, y = c.y - cy, x1 = x + Math.cos(ang) * len, y1 = y + Math.sin(ang) * len;
+        if (t <= warn) line(g.g, x, y, x1, y1, 'rgba(224,96,63,' + (0.25 + 0.5 * t / warn) + ')', 1);
+        else { const w = 4 + Math.sin(t * 40); line(g.g, x, y, x1, y1, '#e0603f', Math.round(w)); line(g.g, x, y, x1, y1, '#fff', 1); }
+      });
+      s.length = warn + a.duration; EF.sfx('shoot');
+    },
+    update: (g, e, a, s) => { e.vx = 0; if (e.flying === false) e.vy = 0; return s.t > s.length; } });
+
+  A('spikewave', { label: 'Rolling spike wave', uses: ['count'], defaults: { count: 7, windup: 0.6, range: 130 }, art: false,
+    start(g, e, a) {
+      for (const dir of [-1, 1]) {
+        for (let i = 1; i <= a.count; i++) {
+          const x = mid(e).x + dir * i * 14;
+          if (g.solidAt(Math.floor(x / T), Math.floor((e.y + e.h - 4) / T))) break;
+          const y = K.floorY(g, x, e.y + e.h - 4);
+          g.zones.push({ x: x - 6, y: y - 14, w: 12, h: 14, warn: 0.2 + i * 0.09, active: 0.3, damage: dmg(e), color: '#a39fbc', rise: true, owner: e });
+        }
+      }
+      g.shake = 5; EF.sfx('break');
+    },
+    update: (g, e, a, s) => { e.vx = 0; return s.t > 0.4 + a.count * 0.09; } });
+
+  A('bubbles', { label: 'Drifting orbs', uses: ['count', 'duration'], defaults: { count: 5, duration: 4 },
+    start(g, e, a) {
+      for (let i = 0; i < a.count; i++) {
+        const c = mid(e), an = -Math.PI / 2 + (i - (a.count - 1) / 2) * 0.55;
+        shot(g, e, a, c.x, c.y, Math.cos(an) * 60, Math.sin(an) * 60, { life: a.duration, age: i, trail: '#a8ecf2',
+          tick(m, dt) {
+            m.age += dt;
+            const dx = g.player.x - m.x, dy = g.player.y - m.y, d = Math.hypot(dx, dy) || 1, k = Math.min(1, dt * 1.6);
+            m.vx += (dx / d * 42 - m.vx) * k; m.vy += (dy / d * 42 + Math.sin(m.age * 4) * 18 - m.vy) * k;
+          } });
+      }
+      EF.sfx('talk');
+    },
+    update: (g, e, a, s) => { e.vx = 0; return s.t > 0.6; } });
+
+  A('flurry', { label: 'Three-hit combo', uses: ['size'], defaults: { size: 24, windup: 0.5, range: 60 }, art: false,
+    update(g, e, a, s) {
+      s.n = s.n || 0;
+      const step = s.t % 0.32;
+      if (s.n < 3 && s.t > s.n * 0.32) {
+        const dir = facing(g, e), up = s.n % 2 ? -1 : 1;
+        e.face = dir; s.dir = dir; s.n++;
+        let t = 0;
+        effect(g, e, (dt) => {
+          t += dt;
+          const c = mid(e);
+          if (t < 0.12 && touches(g, c.x + dir * (e.w / 2 + a.size / 2), c.y, a.size / 2 + 2)) g.damage(dmg(e), c.x);
+          return t < 0.18;
+        }, (cx, cy) => {
+          const c = mid(e), k = ease(Math.min(1, t / 0.14));
+          for (let i = 0; i < 9; i++) {
+            const an = up * (-1.2 + 2.4 * Math.max(0, k - i * 0.05));
+            line(g.g, c.x - cx + dir * Math.cos(an) * a.size * 0.5, c.y - cy + Math.sin(an) * a.size * 0.5,
+              c.x - cx + dir * Math.cos(an) * a.size, c.y - cy + Math.sin(an) * a.size, i ? '#a8ecf2' : '#fff', i < 3 ? 2 : 1);
+          }
+        });
+        EF.sfx('slash');
+      }
+      if (e.def.move !== 'still') e.vx = step < 0.1 ? (s.dir || 1) * 120 : 0;
+      return s.t > 1.1;
+    } });
+
+  A('nova', { label: 'Expanding ring (dash through it)', uses: ['size', 'duration'], defaults: { size: 100, duration: 0.9, windup: 0.9, range: 100 }, art: false,
+    start(g, e, a) {
+      const c = mid(e);
+      let t = 0, r = 0;
+      effect(g, null, (dt) => {
+        t += dt; r = 6 + (a.size - 6) * (1 - Math.pow(1 - Math.min(1, t / a.duration), 2));
+        const p = mid(g.player);
+        if (g.player.dash <= 0 && Math.abs(Math.hypot(p.x - c.x, p.y - c.y) - r) < 6) g.damage(dmg(e), c.x);
+        return t < a.duration;
+      }, (cx, cy) => {
+        g.g.globalAlpha = 1 - 0.6 * t / a.duration;
+        for (let i = 0; i < 72; i++) { const an = i / 72 * Math.PI * 2; g.g.fillStyle = i % 2 ? '#ffe07a' : '#fff'; g.g.fillRect(Math.round(c.x - cx + Math.cos(an) * r) - 1, Math.round(c.y - cy + Math.sin(an) * r) - 1, 3, 3); }
+        g.g.globalAlpha = 1;
+      });
+      g.shake = 5; EF.sfx('break');
+    },
+    update: (g, e, a, s) => { e.vx = 0; return s.t > a.duration * 0.7; } });
+
+  A('scatterbomb', { label: 'Bouncing bombs', uses: ['count', 'size'], defaults: { count: 3, size: 18 },
+    start(g, e, a) {
+      for (let i = 0; i < a.count; i++) {
+        const c = mid(e), vx = facing(g, e) * (45 + i * 35);
+        shot(g, e, a, c.x, c.y - 4, vx, -170, { life: 1.8, g: 420, bounce: true, blast: a.size, trail: '#f2a14a' });
+      }
+      EF.sfx('shoot');
+    },
+    update: (g, e, a, s) => { e.vx = 0; return s.t > 0.7; } });
+
+  A('swoop', { label: 'Swoop (arcs down through you)', uses: ['duration'], defaults: { duration: 1.5, windup: 0.5, range: 130 }, art: false,
+    start(g, e, a, s) {
+      const p = mid(g.player), c = mid(e);
+      s.x0 = e.x; s.y0 = e.y; s.x2 = clamp(e.x + (p.x - c.x) * 2, T, (g.W - 1) * T - e.w); s.y2 = e.y;
+      s.x1 = 2 * (p.x - e.w / 2) - (s.x0 + s.x2) / 2; s.y1 = 2 * (p.y - e.h / 2) - s.y0; // the curve passes through you
+      e.face = facing(g, e);
+    },
+    update(g, e, a, s) {
+      const k = ease(Math.min(1, s.t / a.duration)), m = 1 - k;
+      e.flying = true; e.vx = e.vy = 0;
+      glide(g, e, m * m * s.x0 + 2 * m * k * s.x1 + k * k * s.x2, m * m * s.y0 + 2 * m * k * s.y1 + k * k * s.y2);
+      dot(g, e.x + e.w / 2, e.y + e.h / 2, '#d66fc2', 0.22, 2);
+      return s.t >= a.duration;
+    } });
+
+  A('lightning', { label: 'Lightning strikes', uses: ['count', 'size'], defaults: { count: 3, size: 16, windup: 0.5 }, art: false,
+    update(g, e, a, s) {
+      e.vx = 0;
+      s.n = s.n || 0;
+      if (s.n < a.count && s.t > s.n * 0.6) {
+        const x = mid(g.player).x, y = K.floorY(g, x, g.player.y);
+        let top = Math.floor(g.player.y / T);
+        while (top > 0 && !g.solidAt(Math.floor(x / T), top - 1)) top--;
+        const y0 = Math.max(top * T, y - 150), warn = 0.5;
+        let t = 0, path = null;
+        effect(g, e, (dt) => {
+          t += dt;
+          if (t > warn && !path) {
+            path = [[x, y0]];
+            for (let py = y0 + 12; py < y; py += 12) path.push([x + (Math.random() - 0.5) * 10, py]);
+            path.push([x, y]); g.shake = 4; EF.sfx('break');
+            g.spark(x, y, '#ffe07a', 14, 110);
+          }
+          const p = g.player;
+          if (t > warn && t < warn + 0.12 && p.x < x + a.size / 2 && p.x + p.w > x - a.size / 2 && p.y < y && p.y + p.h > y0) g.damage(dmg(e), x);
+          return t < warn + 0.22;
+        }, (cx, cy) => {
+          const c = g.g;
+          if (!path) {
+            c.fillStyle = 'rgba(255,224,122,' + (0.1 + 0.25 * t / warn) + ')';
+            c.fillRect(Math.round(x - a.size / 2 - cx), Math.round(y0 - cy), a.size, Math.round(y - y0));
+            c.fillStyle = '#ffe07a'; c.fillRect(Math.round(x - a.size / 2 * t / warn - cx), Math.round(y - 2 - cy), Math.round(a.size * t / warn), 2);
+          } else {
+            for (let i = 1; i < path.length; i++) {
+              line(c, path[i - 1][0] - cx, path[i - 1][1] - cy, path[i][0] - cx, path[i][1] - cy, '#ffe07a', 4);
+              line(c, path[i - 1][0] - cx, path[i - 1][1] - cy, path[i][0] - cx, path[i][1] - cy, '#fff', 2);
+            }
+          }
+        });
+        s.n++;
+      }
+      return s.n >= a.count && s.t > (a.count - 1) * 0.6 + 0.7;
+    } });
+})(window.EF);

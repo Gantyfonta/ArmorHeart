@@ -102,7 +102,7 @@
       this.tiles = level.tiles.map((r) => r.split(''));
       const broken = this.save.broken[id] || [];
       for (const k of broken) { const [x, y, layer] = k.split(','); if (!layer && this.tiles[+y]) this.tiles[+y][+x] = '.'; }
-      this.bombs = []; this.crumbling = {}; this.zones = []; this.mines = []; this.temp = [];
+      this.bombs = []; this.crumbling = {}; this.zones = []; this.mines = []; this.temp = []; this.fx = [];
       this.enemies = []; this.shots = []; this.pickups = []; this.props = []; this.exits = []; this.particles = [];
       let spawn = null, anySpawn = null;
       level.entities.forEach((e, i) => {
@@ -249,6 +249,20 @@
       const out = [];
       for (const t of this.owned()) for (const a of [t.ability, t.ability2]) if ((EF.abilityInfo[a] || {}).gadget) out.push({ id: a, tool: t });
       return out;
+    }
+    /* Tool cooldowns. A tool's own number wins; otherwise the ability keeps its built-in timing. */
+    cooldownFor(ability) {
+      const t = this.owned().find((o) => o.ability === ability || o.ability2 === ability);
+      return (t && Number(t.cooldown) > 0) ? Number(t.cooldown) : 0;
+    }
+    ready(ability) { return !((this.player.cd || {})[ability] > 0); }
+    startCooldown(ability) {
+      const secs = this.cooldownFor(ability), p = this.player;
+      if (secs) { (p.cd = p.cd || {})[ability] = secs; }
+    }
+    updateCooldowns(dt) {
+      const cd = this.player.cd || {};
+      for (const k of Object.keys(cd)) cd[k] = Math.max(0, cd[k] - dt);
     }
     get gadget() { const g = this.gadgets(); return g.length ? g[this.save.gadget % g.length] : null; }
     count(id) { return this.save.items[id] || 0; }
@@ -585,6 +599,7 @@
       const here = this.tileAt(Math.floor((p.x + p.w / 2) / T), Math.floor((p.y + p.h / 2) / T)) || {};
       const under = (p.ground && this.tileAt(Math.floor((p.x + p.w / 2) / T), Math.floor((p.y + p.h + 1) / T))) || {};
       for (const k of ['inv', 'dashCd', 'cooldown', 'attack', 'lock', 'drop']) p[k] = Math.max(0, p[k] - dt);
+      this.updateCooldowns(dt);
       p.coyote = p.ground ? 0.09 : Math.max(0, p.coyote - dt);
       p.buffer = pr.jump ? 0.12 : Math.max(0, p.buffer - dt);
       if (p.ground) { p.airJump = true; p.airDash = true; }
@@ -604,13 +619,16 @@
       // gadgets
       const gadgets = this.gadgets();
       if (gadgets.length > 1 && pr.cycle) { this.save.gadget = (this.save.gadget + 1) % gadgets.length; this.toast(this.gadget.tool.name); EF.sfx('talk'); }
+      const wasShield = p.shield;
       p.shield = false;
       const active = this.gadget;
       if (active) {
         const a = EF.abilityInfo[active.id];
-        if (pr.use && a.use) a.use(this, p);
-        if (a.update) a.update(this, p, dt, this.input);
+        // use() may return false to say nothing happened, so no cooldown starts
+        if (pr.use && a.use && this.ready(active.id) && !(p.gadgetCd > 0) && a.use(this, p) !== false) this.startCooldown(active.id);
+        if (a.update && this.ready(active.id)) a.update(this, p, dt, this.input);
       }
+      if (wasShield && !p.shield) this.startCooldown('shield'); // counts from when it is lowered
       for (const t of this.owned()) {
         for (const id of [t.ability, t.ability2]) { const a = EF.abilityInfo[id]; if (a && !a.gadget && a.update) a.update(this, p, dt, this.input); }
       }
@@ -656,8 +674,8 @@
         p.drop = 0.22; p.buffer = 0; p.coyote = 0; p.y += 1; p.ground = false; p.vy = Math.max(p.vy, 60);
       }
 
-      if (pr.dash && this.has('dash') && p.dashCd <= 0 && (p.ground || p.airDash)) {
-        p.dash = 0.17; p.dashCd = 0.45; if (!p.ground) p.airDash = false;
+      if (pr.dash && this.has('dash') && p.dashCd <= 0 && this.ready('dash') && (p.ground || p.airDash)) {
+        this.startCooldown('dash'); p.dash = 0.17; p.dashCd = 0.45; if (!p.ground) p.airDash = false;
         if (p.wall) p.face = -p.wall; else if (dir) p.face = dir;
         EF.sfx('dash');
       }
@@ -674,7 +692,7 @@
         p.vy = Math.min(p.vy + cfg.gravity * (here.liquid ? 0.35 : 1) * dt, 330);
         if (here.liquid) { p.vy = Math.min(p.vy, 60); p.airJump = p.airDash = true; p.pound = false; }
         if (this.has('glide') && held.jump && p.vy > 45 && !p.pound) p.vy = 45;
-        if (this.has('groundpound') && !p.ground && !here.liquid && held.down && pr.jump && !p.pound) { p.pound = true; p.buffer = 0; EF.sfx('dash'); }
+        if (this.has('groundpound') && !p.ground && !here.liquid && held.down && pr.jump && !p.pound && this.ready('groundpound')) { this.startCooldown('groundpound'); p.pound = true; p.buffer = 0; EF.sfx('dash'); }
         if (p.pound) { p.vx = 0; p.vy = 380; }
         if (p.wall && p.vy > 45) { p.vy = 45; p.airJump = true; p.airDash = true; }
 
@@ -682,7 +700,7 @@
           if (here.liquid) { p.vy = -150; p.buffer = 0; p.pogo = true; EF.sfx('jump'); }
           else if (p.coyote > 0) { p.vy = -jumpV; p.coyote = p.buffer = 0; EF.sfx('jump'); this.spark(p.x + 4, p.y + p.h, '#a39fbc', 4, 30); }
           else if (p.wall) { p.vy = -jumpV; p.vx = -p.wall * speed * 1.25; p.face = -p.wall; p.lock = 0.14; p.buffer = 0; EF.sfx('jump'); }
-          else if (this.has('doublejump') && p.airJump) { p.airJump = false; p.vy = -jumpV * 0.9; p.buffer = 0; EF.sfx('jump'); this.spark(p.x + 4, p.y + p.h, '#fff', 8, 50); }
+          else if (this.has('doublejump') && p.airJump && this.ready('doublejump')) { this.startCooldown('doublejump'); p.airJump = false; p.vy = -jumpV * 0.9; p.buffer = 0; EF.sfx('jump'); this.spark(p.x + 4, p.y + p.h, '#fff', 8, 50); }
         }
         if (!held.jump && p.vy < -90 && !p.pogo) p.vy = -90; // short hop when released early
       }
@@ -941,7 +959,7 @@
       if (share >= 0 && luck && e.def.drop && !(once && this.save.once[once]) && Math.random() * 100 < (Number(e.def.dropChance) || 100) * luck) drop(e.def.drop, once);
       if (e.onceGive && e.key && !this.save.once['placed:' + e.key]) drop(e.onceGive, 'placed:' + e.key);
       if (e.def.behavior === 'boss') {
-        this.save.bosses[e.key] = true; this.boss = null; this.shake = 10; this.shots = []; this.zones = [];
+        this.save.bosses[e.key] = true; this.boss = null; this.shake = 10; this.shots = []; this.zones = []; this.fx = [];
         for (const o of this.enemies) if (o.summonedBy === e) o.dead = true;
         const raw = [e.defeatText, e.def.defeatText, this.data.meta.winText, 'Victory.'].find((v) => v && v.length);
         const pages = (Array.isArray(raw) ? raw : String(raw).split(/\n\s*\n/)).map((t) => t.trim()).filter(Boolean);
@@ -1110,12 +1128,17 @@
       for (const s of this.shots) {
         if (s.delay > 0) { s.delay -= dt; continue; }
         if (s.g) s.vy += s.g * dt;
+        if (s.tick) s.tick(s, dt);
+        if (s.trail && Math.random() < 0.5) this.particles.push({ x: s.x + s.w / 2, y: s.y + s.h / 2, vx: 0, vy: 0, life: 0.25, color: s.trail, size: 2, g: 0 });
         if (s.homing && !s.friendly) {
           const a = Math.atan2(this.player.y + 7 - s.y - 4, this.player.x + 4 - s.x - 4);
           s.vx = approach(s.vx, Math.cos(a) * s.homing, 140 * dt); s.vy = approach(s.vy, Math.sin(a) * s.homing, 140 * dt);
         }
         s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt;
-        if (this.boxHitsSolid(s.x + 1, s.y + 1, s.w - 2, s.h - 2)) {
+        if (s.bounce && this.boxHitsSolid(s.x + 1, s.y + 1, s.w - 2, s.h - 2)) { // step back and rebound
+          s.x -= s.vx * dt; s.y -= s.vy * dt;
+          if (this.boxHitsSolid(s.x + 1, s.y + s.vy * dt + 1, s.w - 2, s.h - 2)) s.vy *= -0.65; else s.vx = -s.vx;
+        } else if (!s.ghost && this.boxHitsSolid(s.x + 1, s.y + 1, s.w - 2, s.h - 2)) {
           s.life = 0;
           const tx = Math.floor((s.x + s.w / 2 + Math.sign(s.vx) * 5) / T), ty = Math.floor((s.y + s.h / 2) / T);
           const t = this.tileAt(tx, ty);
@@ -1289,30 +1312,50 @@
       this.cam.y += (ty - this.cam.y) * k;
     }
 
-    drawBackground(cx) {
-      const g = this.g, th = EF.THEMES[this.level.theme] || EF.THEMES.cavern;
-      g.fillStyle = th.sky; g.fillRect(0, 0, W, H);
-      const layer = (color, par, step, base, amp, wid) => {
-        g.fillStyle = color;
-        const off = cx * par;
-        for (let i = Math.floor(off / step) - 1; i * step - off < W + step; i++) {
-          const h = base + Math.abs((i * 7919) % amp);
-          const x = Math.round(i * step - off);
-          g.fillRect(x, H - h, wid, h);
-          g.fillRect(x + 4, H - h - 6, wid - 8, 6);
-          g.fillRect(x + wid / 2 - 2, H - h - 12, 4, 6);
-          g.fillRect(x + 6, 0, wid - 12, h * 0.35);
-          g.fillRect(x + wid / 2 - 2, h * 0.35, 4, 8);
-        }
-      };
-      layer(th.far, 0.2, 46, 60, 60, 30);
-      layer(th.near, 0.45, 70, 30, 46, 26);
-      g.fillStyle = th.mote;
-      for (let i = 0; i < 28; i++) {
-        const x = ((i * 97 - cx * 0.6 + Math.sin(this.time + i) * 8) % W + W) % W;
-        const y = ((i * 53 - this.time * (4 + (i % 5))) % H + H) % H;
-        g.fillRect(Math.round(x), Math.round(y), 1, 1);
+    drawBackground(cx, cy) {
+      const maxY = Math.max(0, this.H * T - H);
+      EF.drawBackdrop(this.g, this.data, this.level, cx, cy === undefined ? maxY : cy, maxY, this.time);
+    }
+
+    /* Enemy sprites squash, stretch, lean and spin so that attacks read as motion. */
+    drawEnemy(e, x, y, frame) {
+      const g = this.g, d = e.def, now = this.time;
+      const a = e.anim || (e.anim = { ground: e.ground, vy: 0, landAt: -9, popAt: -9, atk: null, started: false, atkAt: 0 });
+      if (e.atk !== a.atk) { e.spin = 0; a.atk = e.atk; a.started = false; a.atkAt = now; a.total = e.atk ? Math.max(0.01, e.atk.windup) : 0; }
+      if (e.atk && e.atk.started && !a.started) { a.started = true; a.popAt = now; }
+      if (e.ground && !a.ground && a.vy > 90) a.landAt = now;
+      a.ground = e.ground; a.vy = e.vy;
+
+      let sprite = d.sprite;
+      if (d.animFps > 0 && !e.atk) frame = now * d.animFps;
+      if (d.attackSprite && e.atk && this.data.sprites[d.attackSprite]) { // plays once from the wind-up, then holds
+        sprite = d.attackSprite;
+        frame = Math.min(this.data.sprites[sprite].frames.length - 1, Math.floor((now - a.atkAt) * (d.animFps > 0 ? d.animFps : 10)));
       }
+      let sx = 1, sy = 1, rot = 0;
+      if (d.smooth !== false) {
+        const pop = 1 - (now - a.popAt) / 0.2, land = 1 - (now - a.landAt) / 0.18;
+        if (e.atk && !e.atk.started) { // crouch before striking
+          const k = Math.max(0, Math.min(1, 1 - e.atk.windup / a.total));
+          sx += 0.22 * k; sy -= 0.22 * k; x += Math.sin(now * 55) * k;
+        } else if (pop > 0) { sx -= 0.18 * pop; sy += 0.28 * pop; }
+        if (land > 0) { sx += 0.25 * land; sy -= 0.22 * land; }
+        else if (!e.ground && !e.flying && d.move !== 'fly' && d.behavior !== 'flyer') { const k = Math.min(0.16, Math.abs(e.vy) / 1500); sx -= k * 0.7; sy += k; }
+        if (d.behavior === 'flyer' || d.move === 'fly' || d.movement === 'float') rot = Math.max(-0.25, Math.min(0.25, e.vx / 450));
+        if (e.flash > 0) { sx += 0.1; sy -= 0.1; }
+      }
+      const spinning = e.atk && e.spin;
+      const tint = e.flash > 0 || (e.casting && Math.floor(now * 14) % 2) ? '#fff' : null;
+      if (!spinning && !rot && sx === 1 && sy === 1) return EF.drawSprite(g, this.data, sprite, x, y, { frame, flip: e.face < 0, tint });
+      const s = this.data.sprites[sprite], n = s ? s.frames.length : 1;
+      const c = EF.frameCanvas(this.data, sprite, Math.floor(frame) % n, e.face < 0, tint);
+      g.save();
+      g.translate(Math.round(x), Math.round(y));
+      g.scale(sx, sy);
+      if (spinning) { const turn = Math.cos(e.spin); g.scale(Math.abs(turn) < 0.15 ? 0.15 : turn, 1); } // turns like a top
+      else if (rot) { g.translate(0, -c.height / 2); g.rotate(rot); g.translate(0, c.height / 2); }
+      g.drawImage(c, -Math.round(c.width / 2), -c.height);
+      g.restore();
     }
 
     drawTiles(rows, cx, cy) {
@@ -1337,7 +1380,7 @@
       const sx = this.shake ? (Math.random() - 0.5) * this.shake : 0;
       const sy = this.shake ? (Math.random() - 0.5) * this.shake : 0;
       const cx = Math.round(this.cam.x + sx), cy = Math.round(this.cam.y + sy);
-      this.drawBackground(cx);
+      this.drawBackground(cx, cy);
       if (this.level.back) this.drawTiles(this.backRows, cx, cy);
       this.drawTiles(this.tiles, cx, cy);
 
@@ -1371,7 +1414,7 @@
         if (d.behavior === 'hopper') frame = e.ground ? (e.t > d.fireDelay - 0.3 ? 1 : 0) : 0;
         const wind = e.mode === 'wind' ? Math.sin(this.time * 60) : 0;
         const bottom = e.y + e.h + (d.behavior === 'flyer' ? 2 : 0);
-        EF.drawSprite(g, data, d.sprite, e.x + e.w / 2 - cx + wind, bottom - cy, { frame, flip: e.face < 0, tint: e.flash > 0 || (e.casting && Math.floor(this.time * 14) % 2) ? '#fff' : null });
+        this.drawEnemy(e, e.x + e.w / 2 - cx + wind, bottom - cy, frame);
         if (e.shielded) { g.strokeStyle = '#a8ecf2'; g.lineWidth = 1; g.strokeRect(Math.round(e.x - cx) - 2.5, Math.round(e.y - cy) - 2.5, e.w + 5, e.h + 5); }
       }
 
@@ -1504,6 +1547,18 @@
         if (!this.isKey(id)) continue;
         EF.drawSprite(g, this.data, this.data.tools[id].sprite, 12, row + 8);
         EF.text(g, this.keyCount(id), 22, row, '#f3d5a8'); row += 15;
+      }
+      // cooling tools, draining as they recharge
+      let at = W - 24;
+      for (const [ability, left] of Object.entries(p.cd || {})) {
+        const t = this.owned().find((o) => o.ability === ability || o.ability2 === ability), total = this.cooldownFor(ability);
+        if (!t || left <= 0 || total < 0.5) continue;
+        this.box(at, 36, 20, 20);
+        EF.drawSprite(g, this.data, t.sprite, at + 10, 54);
+        g.fillStyle = 'rgba(13,11,20,.7)'; g.fillRect(at + 1, 37, 18, Math.ceil(18 * Math.min(1, left / total)));
+        const label = String(Math.ceil(left));
+        EF.text(g, label, at + 10 - EF.textWidth(label) / 2, 44, '#fff');
+        at -= 22;
       }
       const gad = this.gadget;
       if (gad) { this.box(W - 50, 4, 22, 22); EF.drawSprite(g, this.data, gad.tool.sprite, W - 39, 23); EF.text(g, 'G', W - 41, 28, '#a39fbc'); }
